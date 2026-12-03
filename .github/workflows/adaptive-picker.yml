@@ -1,0 +1,95 @@
+name: Adaptive picker qualification
+
+on:
+  push:
+    branches: [ci/adaptive-model-skill-picker]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adaptive-picker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: "4"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  build:
+    if: github.repository == 'Trochez/forge'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            exe: forge
+            native: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            exe: forge
+            native: true
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            exe: forge
+            native: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: forge.exe
+            native: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Resolve pinned toolchain
+        id: rust
+        shell: bash
+        run: sed -n 's/^ *channel *= *"\(.*\)"/channel=\1/p' rust-toolchain.toml >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: ${{ steps.rust.outputs.channel }}
+          components: rustfmt, clippy
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
+        with:
+          key: adaptive-picker-${{ matrix.target }}
+      - name: Use isolated test store
+        shell: bash
+        run: |
+          test_dir="$(mktemp -d)"
+          printf 'FORGE_DB=%s/forge.db\n' "$test_dir" >> "$GITHUB_ENV"
+      - name: Normalize Rust formatting for qualification
+        run: cargo fmt --all
+      - name: Check TUI
+        run: cargo clippy --locked -p forge-agent-tui --all-targets --target ${{ matrix.target }}
+      - name: Run TUI regression tests (native)
+        if: matrix.native
+        run: cargo test --locked -p forge-agent-tui --target ${{ matrix.target }}
+      - name: Build CLI
+        run: cargo build --locked --release --bin forge --target ${{ matrix.target }}
+      - name: Check executable (native)
+        if: matrix.native
+        shell: bash
+        run: target/${{ matrix.target }}/release/${{ matrix.exe }} --version
+      - name: Package binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "dist/${{ matrix.exe }}"
+          cp LICENSE dist/ || cp LICENSE.md dist/
+          printf '%s\n' "${{ github.sha }}" > dist/SOURCE_COMMIT
+          if [ "${{ runner.os }}" = Windows ]; then
+            powershell -NoProfile -Command "Compress-Archive -Path dist/* -DestinationPath forge-adaptive-${{ matrix.target }}.zip"
+          else
+            tar -czf "forge-adaptive-${{ matrix.target }}.tar.gz" -C dist .
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: forge-adaptive-${{ matrix.target }}
+          path: forge-adaptive-*
+          if-no-files-found: error
