@@ -23,6 +23,14 @@ Every surface drives the same sessions, mesh, permissions, tools, plans, usage, 
 
 </div>
 
+## Adaptive picker fork — setup in English / Español
+
+This branch contains the wider, multiline model and skill selectors. To install **this fork**, not the upstream release, follow the [adaptive setup guide (English)](docs/adaptive-setup.md) or [guía en español](docs/adaptive-setup.es.md). [README en español](README.es.md).
+
+The guides cover Windows/macOS/Linux build prerequisites, persistent PATH, OmniRoute registration and keyring, reviewed skill imports, optional YOLO (`permission_mode = "bypass"`, which removes normal tool approval prompts), and an optional read-only launcher that restores the last active session's pinned model in a new conversation. On Windows the store is in RoamingAppData, not LocalAppData. User profiles survive reboot when loaded; the helper is not native global model memory.
+
+The original Windows installation discovered 1,555 OmniRoute model IDs and 140 imported skills; the counts vary. Fresh cross-platform builds, interactive picker acceptance and reboot restoration are not fully certified. See the setup guide for exact limitations and verification steps.
+
 <!-- Promo video (original synthesized soundtrack, ~78s). GitHub renders committed mp4s as an inline player. -->
 <div align="center">
 
