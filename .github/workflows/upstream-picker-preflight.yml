@@ -30,12 +30,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 01a9814d1d50b71da82c3a435a0f21b0466b31da
+          ref: 83058a082e46cafa1e197e6e11dcc43968806ac2
           persist-credentials: false
       - name: Verify exact candidate
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "01a9814d1d50b71da82c3a435a0f21b0466b31da"
+          test "$(git rev-parse HEAD)" = "83058a082e46cafa1e197e6e11dcc43968806ac2"
           git status --short
       - name: Resolve pinned toolchain
         id: rust
