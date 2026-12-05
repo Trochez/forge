@@ -1,5 +1,7 @@
 # Forge — Quick Setup Guide
 
+> **Adaptive picker fork:** For the modified build, persistent YOLO (opt-in), OmniRoute, skill migration, and last-model restoration, use the [English fork setup](adaptive-setup.md) or [guía en español](adaptive-setup.es.md). The upstream installers below do not contain this fork's changes.
+
 Get from zero to your first AI coding session in about 5 minutes.
 No credit card required — Forge works great on free provider tiers.
 
