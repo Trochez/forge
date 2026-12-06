@@ -1,0 +1,119 @@
+name: Native model selection - candidate validation
+on:
+  push:
+    branches: [fix/native-model-selection-cloud]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-model-selection-candidate
+  cancel-in-progress: true
+jobs:
+  focused-tests:
+    name: Focused tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Isolate test state
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/forge-config" "$RUNNER_TEMP/forge-data"
+          {
+            echo "FORGE_DB=$RUNNER_TEMP/forge-test.db"
+            echo "FORGE_TEST_CONFIG_DIR=$RUNNER_TEMP/forge-config"
+            echo "FORGE_TEST_DATA_DIR=$RUNNER_TEMP/forge-data"
+          } >> "$GITHUB_ENV"
+          git rev-parse HEAD | tee evidence/source-sha.txt
+          rustc --version | tee evidence/rustc.txt
+          cargo --version | tee evidence/cargo.txt
+      - name: Store preference regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-store model_preference -- --nocapture 2>&1 | tee evidence/store-tests.log
+          grep -F '3 passed; 0 failed;' evidence/store-tests.log
+      - name: CLI resolver regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent --bin forge model_preference_fresh_assigned_resume_override_and_mesh -- --nocapture 2>&1 | tee evidence/cli-tests.log
+          grep -F '1 passed; 0 failed;' evidence/cli-tests.log
+          cargo test --locked -p forge-agent --bin forge a_resumed_session_keeps_its_stored_pin_unless_model_is_given -- --nocapture 2>&1 | tee evidence/resume-tests.log
+          grep -F '1 passed; 0 failed;' evidence/resume-tests.log
+          cargo test --locked -p forge-agent --bin forge a_session_id_is_created_once_and_refused_when_taken -- --nocapture 2>&1 | tee evidence/uuid-tests.log
+          grep -F '1 passed; 0 failed;' evidence/uuid-tests.log
+      - name: Pin failover regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-core failover_chooser_forbids_cross_model_switching_for_pins -- --nocapture 2>&1 | tee evidence/failover-tests.log
+          grep -F '1 passed; 0 failed;' evidence/failover-tests.log
+      - name: Check source unchanged
+        shell: bash
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-preference-tests-${{ matrix.os }}
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: error
+  windows-candidate:
+    needs: focused-tests
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build release candidate (not approved for installation)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --release --bin forge
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          git diff --exit-code
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during build' }
+          New-Item -ItemType Directory -Path candidate -Force | Out-Null
+          Copy-Item -LiteralPath target/release/forge.exe -Destination candidate/forge.exe
+          $version = & ./candidate/forge.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'Version smoke failed' }
+          $hash = (Get-FileHash candidate/forge.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $head = (git rev-parse HEAD).Trim()
+          $rust = (rustc --version).Trim()
+          $cargo = (cargo --version).Trim()
+          $lock = (Get-FileHash Cargo.lock -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  forge.exe" | Set-Content -Encoding ascii candidate/SHA256SUMS.txt
+          [ordered]@{
+            commit = $head
+            version = "$version"
+            sha256 = $hash
+            cargo_lock_sha256 = $lock
+            rustc = $rust
+            cargo = $cargo
+            platform = 'windows-x64'
+            profile = 'release'
+            status = 'CANDIDATE_ONLY_HOST_ACCEPTANCE_PENDING'
+          } | ConvertTo-Json | Set-Content -Encoding utf8 candidate/build-provenance.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-windows-x64-model-selection-candidate
+          path: candidate/
+          retention-days: 14
+          if-no-files-found: error
