@@ -1274,3 +1274,8 @@ especially welcome — open an issue with a source.
 
 [AGPL-3.0](./LICENSE) © 2026 Floris Voskamp
 </content>
+
+
+### Fork model selection / Selección de modelo del fork
+
+[Native model selection: qualification, installation and rollback](docs/native-model-selection.md)
