@@ -257,8 +257,16 @@ fn picker_view(app: &App) -> View {
                 Some((desc, tag)) => (desc.to_string(), format!("● {tag}")),
                 None => (row.subtitle.clone(), String::new()),
             };
-            let label = if adaptive && row.id.contains("::") { row.id.clone() } else { row.title.clone() };
-            let desc = if adaptive && label != row.title { format!("{}  {}", row.title, desc) } else { desc };
+            let label = if adaptive && row.id.contains("::") {
+                row.id.clone()
+            } else {
+                row.title.clone()
+            };
+            let desc = if adaptive && label != row.title {
+                format!("{}  {}", row.title, desc)
+            } else {
+                desc
+            };
             let marks = match_positions(&label, &p.query);
             Item::Row(Row {
                 label,
@@ -278,7 +286,9 @@ fn picker_view(app: &App) -> View {
         spans
     });
     let mut footer = vec![hint("↑↓", "move"), hint("Enter", "select")];
-    if adaptive { footer.push(hint("PgUp/PgDn", "scroll")); }
+    if adaptive {
+        footer.push(hint("PgUp/PgDn", "scroll"));
+    }
     if p.kind == Some(PickerKind::Duel) {
         footer = vec![
             hint("↑↓", "move"),
@@ -355,7 +365,9 @@ pub(crate) fn attached_height(app: &App, main: Rect) -> u16 {
     let detail_rows = if view.detail.is_some() { 2 } else { 0 };
     let want = if app.palette.open && list_view::has_skills(&view) {
         list_view::skill_desired_height(&view, main.width, POPUP_LIST_ROWS + detail_rows)
-    } else { view.desired_height(POPUP_LIST_ROWS + detail_rows) };
+    } else {
+        view.desired_height(POPUP_LIST_ROWS + detail_rows)
+    };
     let keep = if app.fullscreen { 3 } else { 2 };
     want.min(main.height.saturating_sub(keep).max(main.height.min(4)))
         .min(main.height)
@@ -391,8 +403,15 @@ pub(crate) fn render_command_center(frame: &mut Frame, area: Rect, app: &App) {
     let view = center_view(app);
     if list_view::has_skills(&view) {
         let width = modal_width(area.width).max(((u32::from(area.width) * 96) / 100) as u16);
-        let height = list_view::skill_desired_height(&view, width, 22).max(12).min(area.height.saturating_sub(1).max(1));
-        let box_area = Rect { x: area.x + area.width.saturating_sub(width) / 2, y: area.y + area.height.saturating_sub(height) / 2, width, height };
+        let height = list_view::skill_desired_height(&view, width, 22)
+            .max(12)
+            .min(area.height.saturating_sub(1).max(1));
+        let box_area = Rect {
+            x: area.x + area.width.saturating_sub(width) / 2,
+            y: area.y + area.height.saturating_sub(height) / 2,
+            width,
+            height,
+        };
         list_view::render_skill_picker(frame, box_area, &view, &app.command_center.skill_scroll);
     } else {
         list_view::render(frame, modal_rect(area, 24), &view);
@@ -427,9 +446,20 @@ pub(crate) fn render_picker(frame: &mut Frame, area: Rect, app: &App) {
         return; // degenerate viewport: nothing to draw, never clamp(1, 0).
     }
     let view = picker_view(app);
-    let adaptive = matches!(app.picker.kind, Some(PickerKind::Models | PickerKind::ModelPin | PickerKind::ModelRung));
-    let width = if adaptive { modal_width(area.width).max(((u32::from(area.width) * 96) / 100) as u16) } else { modal_width(area.width) };
-    let height = if adaptive { area.height } else { view.desired_height(usize::MAX / 2).max(12).min(area.height) };
+    let adaptive = matches!(
+        app.picker.kind,
+        Some(PickerKind::Models | PickerKind::ModelPin | PickerKind::ModelRung)
+    );
+    let width = if adaptive {
+        modal_width(area.width).max(((u32::from(area.width) * 96) / 100) as u16)
+    } else {
+        modal_width(area.width)
+    };
+    let height = if adaptive {
+        area.height
+    } else {
+        view.desired_height(usize::MAX / 2).max(12).min(area.height)
+    };
     let rect = Rect {
         x: area.x + area.width.saturating_sub(width) / 2,
         y: area.y + area.height.saturating_sub(height) / 3,
