@@ -48,7 +48,7 @@ jobs:
         run: |
           set +e
           set -o pipefail
-          cargo test --locked -p forge-agent --lib forge_model_pref_baseline_probe -- --nocapture --test-threads=1 2>&1 | tee evidence/baseline-test.log
+          cargo test --locked -p forge-agent --bin forge forge_model_pref_baseline_probe -- --nocapture --test-threads=1 2>&1 | tee evidence/baseline-test.log
           rc=${PIPESTATUS[0]}
           set -e
           printf '%s\n' "$rc" > evidence/test-exit-code.txt
