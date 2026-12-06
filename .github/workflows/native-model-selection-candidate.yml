@@ -63,6 +63,25 @@ jobs:
           set -euo pipefail
           cargo test --locked -p forge-agent-core failover_chooser_forbids_cross_model_switching_for_pins -- --nocapture 2>&1 | tee evidence/failover-tests.log
           grep -F '1 passed; 0 failed;' evidence/failover-tests.log
+      - name: Manual model switch and hook regression (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-core --lib model_preference_ -- --nocapture 2>&1 | tee evidence/manual-switch-tests.log
+          grep -F '2 passed; 0 failed;' evidence/manual-switch-tests.log
+      - name: Config isolation regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-config --test registry_reload 2>&1 | tee evidence/config-registry-tests.log
+      - name: Adaptive model and skill picker regression
+        shell: bash
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-tui 2>&1 | tee evidence/tui-tests.log
       - name: Windows validation scope
         if: runner.os == 'Windows'
         shell: bash
@@ -116,7 +135,7 @@ jobs:
             cargo = $cargo
             platform = 'windows-x64'
             profile = 'release'
-            status = 'CANDIDATE_ONLY_HOST_ACCEPTANCE_PENDING'
+            status = 'CANDIDATE_ONLY_LOCAL_RECONCILIATION_AND_HOST_ACCEPTANCE_PENDING'
           } | ConvertTo-Json | Set-Content -Encoding utf8 candidate/build-provenance.json
       - name: Windows release executable acceptance (offline mock)
         shell: pwsh
