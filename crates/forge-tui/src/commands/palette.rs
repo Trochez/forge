@@ -251,32 +251,51 @@ fn command_category_rank(category: &str) -> usize {
     }
 }
 
-
 // ADAPTIVE_SKILL_PICKER_V2: selection remains logical; offset is in physical lines.
 #[derive(Debug, Clone, Default)]
 pub struct SkillScroll {
     state: std::cell::Cell<(usize, u64, usize, usize, usize)>,
 }
 impl SkillScroll {
-    pub(crate) fn viewport(&self, selected: usize, label: &str, height: usize, cap: usize) -> usize {
+    pub(crate) fn viewport(
+        &self,
+        selected: usize,
+        label: &str,
+        height: usize,
+        cap: usize,
+    ) -> usize {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         label.hash(&mut hasher);
         let key = hasher.finish();
         let (prev, old_key, offset, _, _) = self.state.get();
-        let offset = if prev == selected && key == old_key { offset.min(height.saturating_sub(cap)) } else { 0 };
+        let offset = if prev == selected && key == old_key {
+            offset.min(height.saturating_sub(cap))
+        } else {
+            0
+        };
         self.state.set((selected, key, offset, height, cap));
         offset
     }
     fn page(&self, selected: usize, down: bool) -> bool {
         let (previous, key, offset, height, cap) = self.state.get();
-        if previous != selected || cap == 0 || height <= cap { return false; }
-        let next = if down { offset.saturating_add(cap).min(height - cap) } else { offset.saturating_sub(cap) };
-        if next == offset { return false; }
+        if previous != selected || cap == 0 || height <= cap {
+            return false;
+        }
+        let next = if down {
+            offset.saturating_add(cap).min(height - cap)
+        } else {
+            offset.saturating_sub(cap)
+        };
+        if next == offset {
+            return false;
+        }
         self.state.set((selected, key, next, height, cap));
         true
     }
-    fn reset(&self) { self.state.set((0, 0, 0, 0, 0)); }
+    fn reset(&self) {
+        self.state.set((0, 0, 0, 0, 0));
+    }
 }
 
 /// Interaction state for the global searchable command center. Command execution remains routed
@@ -390,14 +409,18 @@ impl CommandCenter {
 
     /// Jump `rows` up (PgUp), or to the first entry (`None`, Home).
     pub fn jump_up(&mut self, rows: Option<usize>) {
-        if rows.is_some() && self.skill_scroll.page(self.selected, false) { return; }
+        if rows.is_some() && self.skill_scroll.page(self.selected, false) {
+            return;
+        }
         self.skill_scroll.reset();
         self.selected = rows.map_or(0, |n| self.selected.saturating_sub(n));
     }
 
     /// Jump `rows` down (PgDn), or to the last entry (`None`, End).
     pub fn jump_down(&mut self, rows: Option<usize>, extra: &[PaletteEntry]) {
-        if rows.is_some() && self.skill_scroll.page(self.selected, true) { return; }
+        if rows.is_some() && self.skill_scroll.page(self.selected, true) {
+            return;
+        }
         self.skill_scroll.reset();
         let last = self.matches(extra).len().saturating_sub(1);
         self.selected = rows.map_or(last, |n| (self.selected + n).min(last));
@@ -511,14 +534,18 @@ impl Palette {
 
     /// Jump `rows` up (PgUp).
     pub fn page_up(&mut self, rows: usize) {
-        if self.skill_scroll.page(self.selected, false) { return; }
+        if self.skill_scroll.page(self.selected, false) {
+            return;
+        }
         self.skill_scroll.reset();
         self.selected = self.selected.saturating_sub(rows);
     }
 
     /// Jump `rows` down (PgDn).
     pub fn page_down(&mut self, rows: usize) {
-        if self.skill_scroll.page(self.selected, true) { return; }
+        if self.skill_scroll.page(self.selected, true) {
+            return;
+        }
         self.skill_scroll.reset();
         let last = self.matches().len().saturating_sub(1);
         self.selected = (self.selected + rows).min(last);
