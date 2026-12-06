@@ -45,7 +45,8 @@ jobs:
           set -euo pipefail
           cargo test --locked -p forge-agent-store model_preference -- --nocapture 2>&1 | tee evidence/store-tests.log
           grep -F '3 passed; 0 failed;' evidence/store-tests.log
-      - name: CLI resolver regression
+      - name: CLI resolver regression (Unix binary test harness)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -55,12 +56,18 @@ jobs:
           grep -F '1 passed; 0 failed;' evidence/resume-tests.log
           cargo test --locked -p forge-agent --bin forge a_session_id_is_created_once_and_refused_when_taken -- --nocapture 2>&1 | tee evidence/uuid-tests.log
           grep -F '1 passed; 0 failed;' evidence/uuid-tests.log
-      - name: Pin failover regression
+      - name: Pin failover regression (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
           cargo test --locked -p forge-agent-core failover_chooser_forbids_cross_model_switching_for_pins -- --nocapture 2>&1 | tee evidence/failover-tests.log
           grep -F '1 passed; 0 failed;' evidence/failover-tests.log
+      - name: Windows validation scope
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo 'Windows store regression is mandatory. The existing CLI unit-test harness contains 16 Unix-only compile errors (run 47702448651). Windows startup acceptance runs the actual release binary in the windows-candidate job; Unix-only tests remain enabled on Linux.' | tee evidence/windows-scope.txt
       - name: Check source unchanged
         shell: bash
         run: git diff --exit-code
@@ -111,6 +118,19 @@ jobs:
             profile = 'release'
             status = 'CANDIDATE_ONLY_HOST_ACCEPTANCE_PENDING'
           } | ConvertTo-Json | Set-Content -Encoding utf8 candidate/build-provenance.json
+      - name: Windows release executable acceptance (offline mock)
+        shell: pwsh
+        run: |
+          python scripts/ci/native-model-selection-process.py candidate/forge.exe candidate/acceptance/results.json
+          if ($LASTEXITCODE -ne 0) { throw 'Windows CLI acceptance failed' }
+      - name: Upload Windows acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-model-selection-acceptance
+          path: candidate/acceptance/
+          retention-days: 14
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: forge-windows-x64-model-selection-candidate
