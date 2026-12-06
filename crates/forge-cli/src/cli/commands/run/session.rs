@@ -456,10 +456,13 @@ pub(crate) async fn build_session_with_self_mcp(
             forge_provider::set_conversation_id(&full);
         }
     }
+    // Session state owns the mutable pin. Baking an initial user pin into the router
+    // would make an explicit Mesh selection revert to that old pin on the next turn.
+    // The mock router retains its own offline stand-in, not a previous user choice.
     let (provider, router) = build_provider_and_router(
         &config,
         mock,
-        pin,
+        None,
         catalog.clone(),
         ctx_windows,
         repo_boosts,
@@ -581,8 +584,8 @@ pub(crate) async fn build_session_with_self_mcp(
     }
     // The router alone honoring the pin left the session itself unpinned: the statusline read
     // "mesh auto", and since nothing was stored, the next resume really did drop it.
-    if let Some(pin) = session_pin {
-        session.pin_model(Some(pin));
+    if session_pin.is_some() {
+        session.apply_session_model(session_pin)?;
     }
     // Seed the effort pin from config if set (`mesh.default_effort`), unless the resumed session
     // already carries one: the default must not overwrite an effort the user chose.
