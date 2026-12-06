@@ -67,6 +67,8 @@ mod provenance_store;
 mod quota_store;
 mod schema;
 mod session_catalog_store;
+mod user_model_preference;
+pub use user_model_preference::UserModelPreference;
 mod session_delete_store;
 pub use session_delete_store::{DeleteTarget, SessionDeletePreview, SessionDeleteReport};
 mod session_import_store;
