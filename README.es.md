@@ -24,3 +24,8 @@ Este fork mantiene Forge 2.31.0 como base de los ajustes a los selectores de mod
 En el PC original se verificó el binario Windows, PATH, autenticación de OmniRoute (1.555 modelos descubiertos, 1.567 en total) y 140 skills aceptadas. Los números varían según el equipo y catálogo. No se certifica un build limpio Windows/macOS/Linux, todas las inferencias, la ejecución de todas las skills ni la restauración después del reinicio. Consulta los bloqueos y pruebas de aceptación de la guía.
 
 Para el resto de funcionalidades, arquitectura, licencia y referencia CLI consulta el [README original en inglés](README.md).
+
+
+### Fork model selection / Selección de modelo del fork
+
+[Selección nativa de modelo: cualificación, instalación y rollback](docs/native-model-selection.es.md)
