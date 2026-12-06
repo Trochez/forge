@@ -17,21 +17,23 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "2"
-      FORGE_DB: ${{ runner.temp }}/forge-baseline.db
-      FORGE_TEST_CONFIG_DIR: ${{ runner.temp }}/forge-config
-      FORGE_TEST_DATA_DIR: ${{ runner.temp }}/forge-data
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 10
       - name: Prepare public source evidence
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p evidence "$FORGE_TEST_CONFIG_DIR" "$FORGE_TEST_DATA_DIR"
+          mkdir -p evidence "$RUNNER_TEMP/forge-config" "$RUNNER_TEMP/forge-data"
+          {
+            echo "FORGE_DB=$RUNNER_TEMP/forge-baseline.db"
+            echo "FORGE_TEST_CONFIG_DIR=$RUNNER_TEMP/forge-config"
+            echo "FORGE_TEST_DATA_DIR=$RUNNER_TEMP/forge-data"
+          } >> "$GITHUB_ENV"
           git rev-parse HEAD > evidence/workflow-head.txt
-          git rev-parse HEAD^ > evidence/baseline-parent.txt
+          git rev-parse 50315deead516afe365ce8f4daf83d4c898385d3 > evidence/baseline-parent.txt
           git diff --name-only 50315deead516afe365ce8f4daf83d4c898385d3 HEAD > evidence/changed-files.txt
           git diff --exit-code 50315deead516afe365ce8f4daf83d4c898385d3 HEAD -- crates Cargo.toml Cargo.lock rust-toolchain.toml
           git grep -n -E 'pin_or_stored|request_model_switch|set_session_pinned_model|session_last_model|create_session_with_id|last_selected_model|last_model|default_model|model_preference|pin_failover' -- crates/forge-cli/src crates/forge-core/src crates/forge-store/src crates/forge-config/src > evidence/source-trace.txt || test "$?" -eq 1
