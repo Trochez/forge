@@ -1,0 +1,65 @@
+name: Native model selection - hosted baseline
+on:
+  push:
+    branches: [ci/native-model-selection-cloud]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-model-selection-cloud-baseline
+  cancel-in-progress: false
+jobs:
+  resolver-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "2"
+      FORGE_DB: ${{ runner.temp }}/forge-baseline.db
+      FORGE_TEST_CONFIG_DIR: ${{ runner.temp }}/forge-config
+      FORGE_TEST_DATA_DIR: ${{ runner.temp }}/forge-data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Prepare public source evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$FORGE_TEST_CONFIG_DIR" "$FORGE_TEST_DATA_DIR"
+          git rev-parse HEAD > evidence/workflow-head.txt
+          git rev-parse HEAD^ > evidence/baseline-parent.txt
+          git diff --name-only 50315deead516afe365ce8f4daf83d4c898385d3 HEAD > evidence/changed-files.txt
+          git diff --exit-code 50315deead516afe365ce8f4daf83d4c898385d3 HEAD -- crates Cargo.toml Cargo.lock rust-toolchain.toml
+          git grep -n -E 'pin_or_stored|request_model_switch|set_session_pinned_model|session_last_model|create_session_with_id|last_selected_model|last_model|default_model|model_preference|pin_failover' -- crates/forge-cli/src crates/forge-core/src crates/forge-store/src crates/forge-config/src > evidence/source-trace.txt || test "$?" -eq 1
+          rustc --version | tee evidence/rustc.txt
+          cargo --version | tee evidence/cargo.txt
+          df -h
+      - name: Inject isolated baseline regression probe
+        shell: bash
+        run: python3 scripts/ci/native-model-selection-baseline.py
+      - name: Prove resolver-level mismatch (expected red)
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          cargo test --locked -p forge-agent --lib forge_model_pref_baseline_probe -- --nocapture --test-threads=1 2>&1 | tee evidence/baseline-test.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$rc" > evidence/test-exit-code.txt
+          test "$rc" -eq 101
+          grep -F 'FORGE_MODEL_PREF_FRESH_MISMATCH' evidence/baseline-test.log
+          grep -F 'FORGE_MODEL_PREF_ASSIGNED_MISMATCH' evidence/baseline-test.log
+          grep -F '1 passed; 2 failed;' evidence/baseline-test.log
+          printf '%s\n' 'EXPECTED_RED_CONFIRMED_RESOLVER_ONLY' | tee evidence/decision.txt
+      - name: Upload sanitized baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-model-selection-baseline-evidence
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: error
