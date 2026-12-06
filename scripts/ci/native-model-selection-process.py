@@ -1,6 +1,6 @@
 """Run the release executable in fresh processes using the offline mock provider.
 Only an ephemeral CI database is seeded. This checks startup/persistence, not a live
-provider or the TUI's manual switch handler. That handler is covered separately.
+provider or the TUI's manual switch handler. The real hook path has separate Rust tests.
 """
 from contextlib import closing
 import json
@@ -40,7 +40,7 @@ try:
         for name in ("a", "b", "config", "data"):
             (root / name).mkdir()
 
-        def cli(label, cwd, args, expect_success=True):
+        def cli(label, cwd, args, expect_success=True, expected_model=None):
             completed = subprocess.run(
                 [str(exe), "run", "--mock", "--no-publish-to-fleet",
                  "--output-format", "json", *args, "Reply with OK."],
@@ -61,6 +61,8 @@ try:
                 payload = json.loads(completed.stdout.strip())
                 check(label + "_successful_json", payload.get("subtype") == "success" and not payload.get("is_error"), payload.get("subtype"))
                 check(label + "_zero_cost", payload.get("total_cost_usd") == 0, payload.get("total_cost_usd"))
+                expected_usage = "mock::" + (expected_model.split("::", 1)[1] if expected_model else "mock")
+                check(label + "_routed_model", set(payload.get("modelUsage", {})) == {expected_usage}, list(payload.get("modelUsage", {})))
                 return payload["session_id"]
 
         def rows():
@@ -82,7 +84,7 @@ try:
 
         def fresh(label, cwd, expected, *extra):
             before = rows()
-            reported_id = cli(label, cwd, list(extra))
+            reported_id = cli(label, cwd, list(extra), expected_model=expected)
             after = rows()
             added = set(after) - set(before)
             check(label + "_new_session", len(added) == 1, sorted(added))
@@ -98,11 +100,13 @@ try:
         preference(A)
         a = fresh("fresh_a", root / "a", A)
         b = str(uuid.uuid4())
-        check("assigned_uuid", cli("assigned_a", root / "b", ["--session-id", b]) == b)
+        check("assigned_uuid", cli("assigned_a", root / "b", ["--session-id", b], expected_model=A) == b)
         check("assigned_a_pin", rows().get(b) == A, rows().get(b))
         preference(B)
+        check("resume_mesh_uuid", cli("resume_mesh", root / "a", ["--resume", initial]) == initial)
+        check("resume_mesh_unchanged", rows()[initial] is None and pref() == (B, 2), pref())
         fresh("fresh_b_cross_workspace", root / "b", B)
-        check("resume_uuid", cli("resume_a", root / "a", ["--resume", a]) == a)
+        check("resume_uuid", cli("resume_a", root / "a", ["--resume", a], expected_model=A) == a)
         check("resume_preserves_a", rows().get(a) == A, rows().get(a))
         check("resume_preserves_global_b", pref() == (B, 2), pref())
         fresh("explicit_c", root / "a", C, "--model", C)
