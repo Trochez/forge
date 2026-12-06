@@ -2,6 +2,7 @@
 Only an ephemeral CI database is seeded. This checks startup/persistence, not a live
 provider or the TUI's manual switch handler. That handler is covered separately.
 """
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -15,9 +16,11 @@ exe = Path(sys.argv[1]).resolve(strict=True)
 report = Path(sys.argv[2]).resolve()
 report.parent.mkdir(parents=True, exist_ok=True)
 results = []
-A = "groq::llama-3.1-8b-instant"
-B = "openai::gpt-4o-mini"
-C = "openai::gpt-4o"
+# Keyless, recognized provider namespace; --mock substitutes MockProvider.
+# The production credential guard remains unchanged and no Ollama server is required.
+A = "ollama::fixture-a"
+B = "ollama::fixture-b"
+C = "ollama::fixture-c"
 
 def check(label, condition, detail=None):
     results.append({"check": label, "passed": bool(condition), "detail": detail})
@@ -50,49 +53,56 @@ try:
                 completed.stdout + "\nSTDERR\n" + completed.stderr,
                 encoding="utf-8",
             )
+            if (completed.returncode == 0) != expect_success:
+                print(f"{label}: exit {completed.returncode}\n{completed.stdout}\n{completed.stderr}", flush=True)
             check(label + "_exit", (completed.returncode == 0) == expect_success,
                   completed.returncode)
             if expect_success:
-                json.loads(completed.stdout.strip())
+                payload = json.loads(completed.stdout.strip())
+                check(label + "_successful_json", payload.get("subtype") == "success" and not payload.get("is_error"), payload.get("subtype"))
+                check(label + "_zero_cost", payload.get("total_cost_usd") == 0, payload.get("total_cost_usd"))
+                return payload["session_id"]
 
         def rows():
-            with sqlite3.connect(db) as conn:
+            with closing(sqlite3.connect(db)) as conn:
                 return dict(conn.execute("SELECT id, pinned_model FROM session"))
 
         def preference(model):
-            with sqlite3.connect(db) as conn:
+            with closing(sqlite3.connect(db)) as conn:
                 conn.execute(
                     "INSERT INTO user_model_preference(singleton, model, revision) "
                     "VALUES (1, ?, 1) ON CONFLICT(singleton) DO UPDATE SET "
                     "model=excluded.model, revision=user_model_preference.revision+1", (model,)
                 )
+                conn.commit()
 
         def pref():
-            with sqlite3.connect(db) as conn:
+            with closing(sqlite3.connect(db)) as conn:
                 return conn.execute("SELECT model, revision FROM user_model_preference WHERE singleton=1").fetchone()
 
         def fresh(label, cwd, expected, *extra):
             before = rows()
-            cli(label, cwd, list(extra))
+            reported_id = cli(label, cwd, list(extra))
             after = rows()
             added = set(after) - set(before)
             check(label + "_new_session", len(added) == 1, sorted(added))
             sid = added.pop()
+            check(label + "_reported_session", reported_id == sid, reported_id)
             check(label + "_pin", after[sid] == expected, after[sid])
             return sid
 
         initial = str(uuid.uuid4())
-        cli("unset", root / "a", ["--session-id", initial])
-        check("unset_uses_mesh", rows().get(initial) is None)
+        check("unset_uuid", cli("unset", root / "a", ["--session-id", initial]) == initial)
+        check("unset_uses_mesh", initial in rows() and rows()[initial] is None)
         check("unset_not_persisted_by_routing", pref() is None)
         preference(A)
         a = fresh("fresh_a", root / "a", A)
         b = str(uuid.uuid4())
-        cli("assigned_a", root / "b", ["--session-id", b])
+        check("assigned_uuid", cli("assigned_a", root / "b", ["--session-id", b]) == b)
         check("assigned_a_pin", rows().get(b) == A, rows().get(b))
         preference(B)
         fresh("fresh_b_cross_workspace", root / "b", B)
-        cli("resume_a", root / "a", ["--resume", a])
+        check("resume_uuid", cli("resume_a", root / "a", ["--resume", a]) == a)
         check("resume_preserves_a", rows().get(a) == A, rows().get(a))
         check("resume_preserves_global_b", pref() == (B, 2), pref())
         fresh("explicit_c", root / "a", C, "--model", C)
