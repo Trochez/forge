@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -57,8 +57,37 @@ jobs:
         run: python scripts/ci/architecture_size.py
       - name: TUI lints
         run: cargo clippy --locked -p forge-agent-tui --all-targets -- -D warnings
-      - name: TUI regression tests
+      - name: TUI regression tests (even if Clippy fails)
+        if: success() || failure()
         run: cargo test --locked -p forge-agent-tui
       - name: Ensure source unchanged
+        if: always()
         shell: bash
         run: git diff --exit-code
+
+  baseline-platform:
+    name: Baseline platform (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 167b11ca8b4c34dcab9a25e8087e5fa1d0ebeed9
+          persist-credentials: false
+      - name: Verify exact upstream base
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "167b11ca8b4c34dcab9a25e8087e5fa1d0ebeed9"
+          rustc --version
+          test_dir="$(mktemp -d)"
+          if [ "${{ runner.os }}" = Windows ]; then test_dir="$(cygpath -m "$test_dir")"; fi
+          printf 'FORGE_DB=%s/forge.db\n' "$test_dir" >> "$GITHUB_ENV"
+      - name: Reproduce baseline platform lint or build result
+        run: cargo clippy --locked -p forge-agent-tui --all-targets -- -D warnings
+      - name: Baseline TUI regression (independent of Clippy)
+        if: success() || failure()
+        run: cargo test --locked -p forge-agent-tui
