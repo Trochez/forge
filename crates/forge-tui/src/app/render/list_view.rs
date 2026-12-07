@@ -279,11 +279,14 @@ fn indent(mut line: TextLine<'static>) -> TextLine<'static> {
     line
 }
 
-
 // ADAPTIVE_MODEL_PICKER_V1: model identifiers use physical terminal lines.
 fn model_lines(row: &Row, selected: bool, width: usize) -> Vec<TextLine<'static>> {
     use unicode_segmentation::UnicodeSegmentation;
-    let prefix = if selected { format!("{} ", g().prompt) } else { "  ".into() };
+    let prefix = if selected {
+        format!("{} ", g().prompt)
+    } else {
+        "  ".into()
+    };
     let prefix_w = prefix.width();
     let room = width.saturating_sub(prefix_w).max(1);
     let base = row.label_style.unwrap_or_else(styles::fg);
@@ -296,69 +299,115 @@ fn model_lines(row: &Row, selected: bool, width: usize) -> Vec<TextLine<'static>
         let count = grapheme.chars().count();
         let marked = (char_index..char_index + count).any(|i| marks.contains(&i));
         char_index += count;
-        let safe: String = grapheme.chars().flat_map(|c| {
-            if c.is_control() { c.escape_default().to_string().chars().collect::<Vec<_>>() }
-            else { vec![c] }
-        }).collect();
+        let safe: String = grapheme
+            .chars()
+            .flat_map(|c| {
+                if c.is_control() {
+                    c.escape_default().to_string().chars().collect::<Vec<_>>()
+                } else {
+                    vec![c]
+                }
+            })
+            .collect();
         let style = if marked { styles::brand().bold() } else { base };
         // Escaped controls may be longer than a single line; split only their printable escape.
         let pieces: Vec<&str> = if safe.width() > room {
             safe.graphemes(true).collect()
-        } else { vec![safe.as_str()] };
+        } else {
+            vec![safe.as_str()]
+        };
         for piece in pieces {
             let cells = piece.width();
             if used > 0 && used.saturating_add(cells) > room {
                 chunks.push(Vec::new());
                 used = 0;
             }
-            chunks.last_mut().unwrap().push(Span::styled(piece.to_owned(), style));
+            chunks
+                .last_mut()
+                .unwrap()
+                .push(Span::styled(piece.to_owned(), style));
             used = used.saturating_add(cells);
         }
     }
     let mut lines = Vec::new();
     for (i, chunk) in chunks.into_iter().enumerate() {
-        let mut spans = vec![Span::styled(if i == 0 { prefix.clone() } else { " ".repeat(prefix_w) }, styles::brand().bold())];
+        let mut spans = vec![Span::styled(
+            if i == 0 {
+                prefix.clone()
+            } else {
+                " ".repeat(prefix_w)
+            },
+            styles::brand().bold(),
+        )];
         spans.extend(chunk);
         let used: usize = spans.iter().map(|s| s.content.as_ref().width()).sum();
         pad_to(&mut spans, used, width);
         let mut line = TextLine::from(spans);
-        if selected { line = line.style(styles::selected_row()); }
+        if selected {
+            line = line.style(styles::selected_row());
+        }
         lines.push(indent(line));
     }
     // Metadata never competes with the identifier's width. It may be abbreviated.
     if !row.desc.is_empty() || !row.meta.is_empty() {
-        let clean = |s: &str| s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
+        let clean = |s: &str| {
+            s.chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect::<String>()
+        };
         let meta = clean(&row.meta);
         let desc = clean(&row.desc);
         let meta_width = meta.width().min(room);
-        let gap = if !desc.is_empty() && meta_width > 0 { 2 } else { 0 };
+        let gap = if !desc.is_empty() && meta_width > 0 {
+            2
+        } else {
+            0
+        };
         let desc_width = room.saturating_sub(meta_width + gap);
         let mut spans = vec![Span::raw(" ".repeat(prefix_w))];
-        if desc_width >= 3 { spans.push(Span::styled(fit(&desc, desc_width), styles::muted())); }
+        if desc_width >= 3 {
+            spans.push(Span::styled(fit(&desc, desc_width), styles::muted()));
+        }
         if meta_width >= 3 {
             let used: usize = spans.iter().map(|s| s.content.as_ref().width()).sum();
             pad_to(&mut spans, used, width.saturating_sub(meta_width));
-            spans.push(Span::styled(fit(&meta, meta_width), row.meta_style.unwrap_or_else(styles::faint)));
+            spans.push(Span::styled(
+                fit(&meta, meta_width),
+                row.meta_style.unwrap_or_else(styles::faint),
+            ));
         }
         let used: usize = spans.iter().map(|s| s.content.as_ref().width()).sum();
         pad_to(&mut spans, used, width);
         let mut line = TextLine::from(spans);
-        if selected { line = line.style(styles::selected_row()); }
+        if selected {
+            line = line.style(styles::selected_row());
+        }
         lines.push(indent(line));
     }
     lines
 }
 
 // A selected row always gets priority. Render only nearby rows, not the whole catalog.
-fn model_body(view: &View, picker: &crate::picker::Picker, width: usize, cap: usize) -> (Vec<TextLine<'static>>, usize, usize) {
+fn model_body(
+    view: &View,
+    picker: &crate::picker::Picker,
+    width: usize,
+    cap: usize,
+) -> (Vec<TextLine<'static>>, usize, usize) {
     let rows: Vec<&Row> = view.rows().collect();
-    if rows.is_empty() { return (Vec::new(), 0, 0); }
+    if rows.is_empty() {
+        return (Vec::new(), 0, 0);
+    }
     let selected = view.selected.min(rows.len() - 1);
     let selected_lines = model_lines(rows[selected], true, width);
     let h = selected_lines.len();
     let offset = picker.model_viewport(selected, h, cap);
     if h > cap {
-        return (selected_lines.into_iter().skip(offset).take(cap).collect(), 1, rows.len() - 1);
+        return (
+            selected_lines.into_iter().skip(offset).take(cap).collect(),
+            1,
+            rows.len() - 1,
+        );
     }
     let mut remaining = cap - h;
     let mut before: Vec<Vec<TextLine<'static>>> = Vec::new();
@@ -368,18 +417,32 @@ fn model_body(view: &View, picker: &crate::picker::Picker, width: usize, cap: us
     // Prefer some preceding context, then fill below, then use any remaining space above.
     while first > 0 {
         let lines = model_lines(rows[first - 1], false, width);
-        if lines.len() > remaining || lines.len() > cap / 3 - before.iter().map(Vec::len).sum::<usize>().min(cap / 3) { break; }
-        remaining -= lines.len(); first -= 1; before.push(lines);
+        if lines.len() > remaining
+            || lines.len() > cap / 3 - before.iter().map(Vec::len).sum::<usize>().min(cap / 3)
+        {
+            break;
+        }
+        remaining -= lines.len();
+        first -= 1;
+        before.push(lines);
     }
     while last < rows.len() {
         let lines = model_lines(rows[last], false, width);
-        if lines.len() > remaining { break; }
-        remaining -= lines.len(); last += 1; after.push(lines);
+        if lines.len() > remaining {
+            break;
+        }
+        remaining -= lines.len();
+        last += 1;
+        after.push(lines);
     }
     while first > 0 {
         let lines = model_lines(rows[first - 1], false, width);
-        if lines.len() > remaining { break; }
-        remaining -= lines.len(); first -= 1; before.push(lines);
+        if lines.len() > remaining {
+            break;
+        }
+        remaining -= lines.len();
+        first -= 1;
+        before.push(lines);
     }
     let mut body: Vec<_> = before.into_iter().rev().flatten().collect();
     body.extend(selected_lines);
@@ -387,15 +450,27 @@ fn model_body(view: &View, picker: &crate::picker::Picker, width: usize, cap: us
     (body, last - first, rows.len() - (last - first))
 }
 
-
 // ADAPTIVE_SKILL_PICKER_V2: skills get the entire label column, including on continuation lines.
-fn is_skill(row: &Row) -> bool { row.meta == "skill" }
+fn is_skill(row: &Row) -> bool {
+    row.meta == "skill"
+}
 
-pub(crate) fn has_skills(view: &View) -> bool { view.rows().any(is_skill) }
+pub(crate) fn has_skills(view: &View) -> bool {
+    view.rows().any(is_skill)
+}
 
-fn skill_item_lines(item: &Item, selected: bool, width: usize, label_w: usize, meta_w: usize) -> Vec<TextLine<'static>> {
+fn skill_item_lines(
+    item: &Item,
+    selected: bool,
+    width: usize,
+    label_w: usize,
+    meta_w: usize,
+) -> Vec<TextLine<'static>> {
     match item {
-        Item::Header(text) => vec![indent(TextLine::from(Span::styled(text.to_uppercase(), styles::muted().add_modifier(Modifier::BOLD))))],
+        Item::Header(text) => vec![indent(TextLine::from(Span::styled(
+            text.to_uppercase(),
+            styles::muted().add_modifier(Modifier::BOLD),
+        )))],
         Item::Row(row) if is_skill(row) => model_lines(row, selected, width),
         Item::Row(row) => vec![indent(row_line(row, selected, width, label_w, meta_w))],
     }
@@ -403,8 +478,22 @@ fn skill_item_lines(item: &Item, selected: bool, width: usize, label_w: usize, m
 
 // The normal list keeps its existing column budget. Skill labels bypass that budget only.
 fn skill_compact_columns(view: &View, width: usize) -> (usize, usize) {
-    let label_w = view.rows().filter(|r| !is_skill(r)).map(|r| r.label.width()).max().unwrap_or(0).min(14).min(width / 2).max(4);
-    let meta_w = view.rows().filter(|r| !is_skill(r)).map(|r| r.meta.width()).max().unwrap_or(0).min(width / 3);
+    let label_w = view
+        .rows()
+        .filter(|r| !is_skill(r))
+        .map(|r| r.label.width())
+        .max()
+        .unwrap_or(0)
+        .min(14)
+        .min(width / 2)
+        .max(4);
+    let meta_w = view
+        .rows()
+        .filter(|r| !is_skill(r))
+        .map(|r| r.meta.width())
+        .max()
+        .unwrap_or(0)
+        .min(width / 3);
     (label_w, meta_w)
 }
 
@@ -419,26 +508,64 @@ pub(crate) fn skill_desired_height(view: &View, outer_width: u16, target_inner: 
         let selected = matches!(item, Item::Row(_)) && logical == view.selected;
         let height = skill_item_lines(item, selected, width, label_w, meta_w).len();
         total = total.saturating_add(height);
-        if selected { selected_height = height; }
-        if matches!(item, Item::Row(_)) { logical += 1; }
+        if selected {
+            selected_height = height;
+        }
+        if matches!(item, Item::Row(_)) {
+            logical += 1;
+        }
     }
     let cap = target_inner.max(selected_height.saturating_add(chrome));
-    (total.max(1).saturating_add(chrome).min(cap).saturating_add(2)).min(u16::MAX as usize) as u16
+    (total
+        .max(1)
+        .saturating_add(chrome)
+        .min(cap)
+        .saturating_add(2))
+    .min(u16::MAX as usize) as u16
 }
 
 // Mixed lists include category headers; headers never count as selectable entries.
-fn skill_body(view: &View, scroll: &crate::commands::SkillScroll, width: usize, cap: usize) -> (Vec<TextLine<'static>>, usize, usize) {
+fn skill_body(
+    view: &View,
+    scroll: &crate::commands::SkillScroll,
+    width: usize,
+    cap: usize,
+) -> (Vec<TextLine<'static>>, usize, usize) {
     let row_count = view.rows().count();
-    if row_count == 0 { return (Vec::new(), 0, 0); }
+    if row_count == 0 {
+        return (Vec::new(), 0, 0);
+    }
     let selected = view.selected.min(row_count - 1);
-    let selected_item = view.items.iter().enumerate().filter(|(_, i)| matches!(i, Item::Row(_))).nth(selected).map(|(i, _)| i).unwrap();
+    let selected_item = view
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| matches!(i, Item::Row(_)))
+        .nth(selected)
+        .map(|(i, _)| i)
+        .unwrap();
     let (label_w, meta_w) = skill_compact_columns(view, width);
-    let lines = |index: usize| skill_item_lines(&view.items[index], index == selected_item, width, label_w, meta_w);
+    let lines = |index: usize| {
+        skill_item_lines(
+            &view.items[index],
+            index == selected_item,
+            width,
+            label_w,
+            meta_w,
+        )
+    };
     let chosen = lines(selected_item);
-    let label = match &view.items[selected_item] { Item::Row(r) => &r.label, _ => unreachable!() };
+    let label = match &view.items[selected_item] {
+        Item::Row(r) => &r.label,
+        _ => unreachable!(),
+    };
     let offset = scroll.viewport(selected, label, chosen.len(), cap);
     if chosen.len() > cap {
-        return (chosen.into_iter().skip(offset).take(cap).collect(), 1, row_count - 1);
+        return (
+            chosen.into_iter().skip(offset).take(cap).collect(),
+            1,
+            row_count - 1,
+        );
     }
     let mut remaining = cap - chosen.len();
     let mut before = Vec::new();
@@ -448,39 +575,71 @@ fn skill_body(view: &View, scroll: &crate::commands::SkillScroll, width: usize, 
     let mut preceding_budget = remaining / 2;
     // Keep the active category heading when possible, even with a one-line remaining budget.
     if first > 0 && remaining > 0 && matches!(view.items.get(first - 1), Some(Item::Header(_))) {
-        first -= 1; before.push(lines(first)); remaining -= 1;
+        first -= 1;
+        before.push(lines(first));
+        remaining -= 1;
         preceding_budget = preceding_budget.saturating_sub(1);
     }
     while first > 0 {
         let chunk = lines(first - 1);
-        if chunk.len() > remaining || chunk.len() > preceding_budget { break; }
-        remaining -= chunk.len(); preceding_budget -= chunk.len(); first -= 1; before.push(chunk);
+        if chunk.len() > remaining || chunk.len() > preceding_budget {
+            break;
+        }
+        remaining -= chunk.len();
+        preceding_budget -= chunk.len();
+        first -= 1;
+        before.push(chunk);
     }
     while last < view.items.len() {
         let chunk = lines(last);
-        if chunk.len() > remaining { break; }
+        if chunk.len() > remaining {
+            break;
+        }
         // Do not show a dangling category heading if its first row will not fit.
-        if matches!(&view.items[last], Item::Header(_)) && last + 1 < view.items.len()
-            && chunk.len() + lines(last + 1).len() > remaining { break; }
-        remaining -= chunk.len(); last += 1; after.push(chunk);
+        if matches!(&view.items[last], Item::Header(_))
+            && last + 1 < view.items.len()
+            && chunk.len() + lines(last + 1).len() > remaining
+        {
+            break;
+        }
+        remaining -= chunk.len();
+        last += 1;
+        after.push(chunk);
     }
     while first > 0 {
         let chunk = lines(first - 1);
-        if chunk.len() > remaining { break; }
-        remaining -= chunk.len(); first -= 1; before.push(chunk);
+        if chunk.len() > remaining {
+            break;
+        }
+        remaining -= chunk.len();
+        first -= 1;
+        before.push(chunk);
     }
     let mut body: Vec<_> = before.into_iter().rev().flatten().collect();
     body.extend(chosen);
     body.extend(after.into_iter().flatten());
-    let visible = view.items[first..last].iter().filter(|i| matches!(i, Item::Row(_))).count();
+    let visible = view.items[first..last]
+        .iter()
+        .filter(|i| matches!(i, Item::Row(_)))
+        .count();
     (body, visible, row_count - visible)
 }
 
-pub(crate) fn render_skill_picker(frame: &mut Frame, area: Rect, view: &View, scroll: &crate::commands::SkillScroll) -> Geometry {
+pub(crate) fn render_skill_picker(
+    frame: &mut Frame,
+    area: Rect,
+    view: &View,
+    scroll: &crate::commands::SkillScroll,
+) -> Geometry {
     render_impl(frame, area, view, None, Some(scroll))
 }
 
-pub(crate) fn render_model_picker(frame: &mut Frame, area: Rect, view: &View, picker: &crate::picker::Picker) -> Geometry {
+pub(crate) fn render_model_picker(
+    frame: &mut Frame,
+    area: Rect,
+    view: &View,
+    picker: &crate::picker::Picker,
+) -> Geometry {
     render_impl(frame, area, view, Some(picker), None)
 }
 
@@ -488,7 +647,13 @@ pub(crate) fn render_model_picker(frame: &mut Frame, area: Rect, view: &View, pi
 pub(crate) fn render(frame: &mut Frame, area: Rect, view: &View) -> Geometry {
     render_impl(frame, area, view, None, None)
 }
-fn render_impl(frame: &mut Frame, area: Rect, view: &View, model_picker: Option<&crate::picker::Picker>, skill_scroll: Option<&crate::commands::SkillScroll>) -> Geometry {
+fn render_impl(
+    frame: &mut Frame,
+    area: Rect,
+    view: &View,
+    model_picker: Option<&crate::picker::Picker>,
+    skill_scroll: Option<&crate::commands::SkillScroll>,
+) -> Geometry {
     if area.width < 12 || area.height < 3 {
         return Geometry::default();
     }
@@ -574,7 +739,10 @@ fn render_impl(frame: &mut Frame, area: Rect, view: &View, model_picker: Option<
     while head.len() + foot.len() + 1 > inner_h && head.len() > 1 {
         head.pop();
     }
-    if (model_picker.is_some() || skill_scroll.is_some()) && head.len() + foot.len() + 1 > inner_h { head.clear(); foot.clear(); }
+    if (model_picker.is_some() || skill_scroll.is_some()) && head.len() + foot.len() + 1 > inner_h {
+        head.clear();
+        foot.clear();
+    }
     let cap = inner_h.saturating_sub(head.len() + foot.len()).max(1);
 
     let mut body: Vec<TextLine<'static>> = Vec::new();
@@ -827,35 +995,70 @@ mod tests {
         assert!(match_positions("help", "").is_empty());
     }
 
-
     #[test]
     fn adaptive_identifier_reconstructs_across_physical_lines() {
         let id = "omniroute::nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b";
         let r = row(id, "", "");
         for width in [8usize, 20, 40, 100] {
             let lines = model_lines(&r, false, width);
-            let reconstructed: String = lines.iter().map(|l| {
-                l.spans.iter().skip(2).map(|s| s.content.as_ref()).collect::<String>().trim_end().to_owned()
-            }).collect();
+            let reconstructed: String = lines
+                .iter()
+                .map(|l| {
+                    l.spans
+                        .iter()
+                        .skip(2)
+                        .map(|s| s.content.as_ref())
+                        .collect::<String>()
+                        .trim_end()
+                        .to_owned()
+                })
+                .collect();
             assert_eq!(reconstructed, id);
             assert!(lines.iter().all(|l| l.width() <= width + PAD));
-            if width == 100 { assert_eq!(lines.len(), 1); }
+            if width == 100 {
+                assert_eq!(lines.len(), 1);
+            }
         }
     }
     #[test]
     fn adaptive_unicode_and_controls() {
         let r = row("provider::模型-e\u{301}-👩‍💻-end", "", "");
         let lines = model_lines(&r, false, 12);
-        let text: String = lines.iter().map(|l| l.spans.iter().skip(2).map(|s| s.content.as_ref()).collect::<String>().trim_end().to_owned()).collect();
+        let text: String = lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .skip(2)
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect();
         assert_eq!(text, r.label);
         let r = row("a\u{1b}b", "", "");
-        assert!(model_lines(&r, false, 20).iter().flat_map(|l| &l.spans).all(|s| !s.content.contains('\u{1b}')));
+        assert!(model_lines(&r, false, 20)
+            .iter()
+            .flat_map(|l| &l.spans)
+            .all(|s| !s.content.contains('\u{1b}')));
     }
     #[test]
     fn adaptive_viewport_scrolls_oversize_selected_row() {
         let mut p = crate::picker::Picker::default();
-        p.open_with(crate::picker::PickerKind::ModelPin, "models", vec![crate::picker::PickerRow { id: "x".into(), title: "x".into(), subtitle: "".into() }]);
-        let view = View { items: vec![Item::Row(row(&"x".repeat(100), "", ""))], ..View::default() };
+        p.open_with(
+            crate::picker::PickerKind::ModelPin,
+            "models",
+            vec![crate::picker::PickerRow {
+                id: "x".into(),
+                title: "x".into(),
+                subtitle: "".into(),
+            }],
+        );
+        let view = View {
+            items: vec![Item::Row(row(&"x".repeat(100), "", ""))],
+            ..View::default()
+        };
         let (first, _, _) = model_body(&view, &p, 10, 3);
         assert_eq!(first.len(), 3);
         p.page_down(3);
@@ -865,7 +1068,6 @@ mod tests {
         assert_eq!(p.model_viewport(0, 13, 3), 0);
     }
 
-
     #[test]
     fn skill_labels_wrap_without_losing_suffix_or_unicode() {
         let name = "/architecture-review-and-critical-path-planner-模型-e\u{301}-👩‍💻-final";
@@ -873,9 +1075,18 @@ mod tests {
         for width in [8usize, 20, 40, 100] {
             let item = Item::Row(r.clone());
             let lines = skill_item_lines(&item, false, width, 14, 5);
-            let reconstructed: String = lines[..lines.len()-1].iter().map(|line| {
-                line.spans.iter().skip(2).map(|s| s.content.as_ref()).collect::<String>().trim_end().to_owned()
-            }).collect();
+            let reconstructed: String = lines[..lines.len() - 1]
+                .iter()
+                .map(|line| {
+                    line.spans
+                        .iter()
+                        .skip(2)
+                        .map(|s| s.content.as_ref())
+                        .collect::<String>()
+                        .trim_end()
+                        .to_owned()
+                })
+                .collect();
             assert_eq!(reconstructed, name);
             assert!(lines.iter().all(|l| l.width() <= width + PAD));
         }
@@ -884,23 +1095,51 @@ mod tests {
     #[test]
     fn mixed_skills_and_commands_keep_logical_selection_and_headers() {
         let name = "/critical-path-planner-for-large-projects";
-        let mut view = View { items: vec![Item::Header("Commands".into()), Item::Row(row("/help", "help", "F1")), Item::Header("Skills".into()), Item::Row(row(name, "description", "skill")), Item::Row(row("/other", "", "skill"))], selected: 1, ..View::default() };
+        let mut view = View {
+            items: vec![
+                Item::Header("Commands".into()),
+                Item::Row(row("/help", "help", "F1")),
+                Item::Header("Skills".into()),
+                Item::Row(row(name, "description", "skill")),
+                Item::Row(row("/other", "", "skill")),
+            ],
+            selected: 1,
+            ..View::default()
+        };
         let scroll = crate::commands::SkillScroll::default();
         assert!(has_skills(&view));
         let (body, visible, hidden) = skill_body(&view, &scroll, 20, 10);
         assert_eq!(visible + hidden, 3);
-        let text = body.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>().join("\n");
+        let text = body
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(text.contains("SKILLS"));
         assert!(text.contains("/critical-path"));
         assert!(text.contains("jects"));
         view.selected = 0;
         let (body, _, _) = skill_body(&view, &scroll, 20, 2);
-        assert!(body.iter().any(|l| l.spans.iter().any(|s| s.content.contains("/help"))));
+        assert!(body
+            .iter()
+            .any(|l| l.spans.iter().any(|s| s.content.contains("/help"))));
     }
 
     #[test]
     fn skill_height_tracks_width_and_selected_row() {
-        let view = View { items: vec![Item::Row(row(&format!("/{}", "long-name-".repeat(20)), "description", "skill"))], ..View::default() };
+        let view = View {
+            items: vec![Item::Row(row(
+                &format!("/{}", "long-name-".repeat(20)),
+                "description",
+                "skill",
+            ))],
+            ..View::default()
+        };
         assert!(skill_desired_height(&view, 24, 8) > skill_desired_height(&view, 120, 8));
         let scroll = crate::commands::SkillScroll::default();
         let (body, _, _) = skill_body(&view, &scroll, 20, 3);
@@ -910,21 +1149,36 @@ mod tests {
     #[test]
     fn skill_render_in_terminal_buffer_preserves_long_name() {
         let name = "/critical-path-planner-for-large-projects";
-        let view = View { items: vec![Item::Row(row(name, "", "skill"))], ..View::default() };
+        let view = View {
+            items: vec![Item::Row(row(name, "", "skill"))],
+            ..View::default()
+        };
         for width in [24u16, 80] {
             let mut terminal = Terminal::new(TestBackend::new(width, 12)).unwrap();
             let scroll = crate::commands::SkillScroll::default();
-            terminal.draw(|f| { render_skill_picker(f, f.area(), &view, &scroll); }).unwrap();
+            terminal
+                .draw(|f| {
+                    render_skill_picker(f, f.area(), &view, &scroll);
+                })
+                .unwrap();
             let buf = terminal.backend().buffer();
             let mut reconstructed = String::new();
             // Borders: 1; padding: PAD; caret: 2. Metadata follows the identifier.
             for y in 1..12 {
-                let line: String = ((1+PAD+2) as u16..width-1).map(|x| buf[(x,y)].symbol()).collect();
+                let line: String = ((1 + PAD + 2) as u16..width - 1)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect();
                 let line = line.trim_end();
-                if line.trim() == "skill" { break; }
-                if line.is_empty() { break; }
+                if line.trim() == "skill" {
+                    break;
+                }
+                if line.is_empty() {
+                    break;
+                }
                 reconstructed.push_str(line);
-                if reconstructed == name { break; }
+                if reconstructed == name {
+                    break;
+                }
             }
             assert_eq!(reconstructed, name);
         }
