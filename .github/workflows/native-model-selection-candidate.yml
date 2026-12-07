@@ -45,6 +45,17 @@ jobs:
           set -euo pipefail
           cargo test --locked -p forge-agent-store model_preference -- --nocapture 2>&1 | tee evidence/store-tests.log
           grep -F '3 passed; 0 failed;' evidence/store-tests.log
+      - name: Reconciled SQLite platform regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-store open_shared_ -- --nocapture 2>&1 | tee evidence/store-platform-tests.log
+      - name: Reconciled OmniRoute catalog filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-config --lib non_chat_models_are_detected_but_chat_models_kept -- --nocapture 2>&1 | tee evidence/catalog-filter-tests.log
+          grep -F '1 passed; 0 failed;' evidence/catalog-filter-tests.log
       - name: CLI resolver regression (Unix binary test harness)
         if: runner.os == 'Linux'
         shell: bash
