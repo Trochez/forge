@@ -1,93 +1,122 @@
-name: Adaptive picker upstream preflight
-
+name: Combined upstream PR qualification
 on:
   push:
     branches: [ci/upstream-adaptive-pickers]
+    paths: [.github/workflows/upstream-picker-preflight.yml]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
-  group: upstream-picker-preflight
+  group: upstream-combined-qualification
   cancel-in-progress: true
-
 env:
-  CARGO_TERM_COLOR: always
-  CARGO_BUILD_JOBS: "4"
+  CARGO_BUILD_JOBS: "2"
   CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
   RUST_MIN_STACK: "16777216"
-
 jobs:
-  tui:
-    if: github.repository == 'Trochez/forge'
+  regression:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 83058a082e46cafa1e197e6e11dcc43968806ac2
+          ref: 5e68d236adbd659fff14d7676186db38b9111b9e
           persist-credentials: false
-      - name: Verify exact candidate
+      - name: Verify exact PR source
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "83058a082e46cafa1e197e6e11dcc43968806ac2"
+          test "$(git rev-parse HEAD)" = "5e68d236adbd659fff14d7676186db38b9111b9e"
           git status --short
-      - name: Resolve pinned toolchain
-        id: rust
-        shell: bash
-        run: sed -n 's/^ *channel *= *"\(.*\)"/channel=\1/p' rust-toolchain.toml >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
-        with:
-          toolchain: ${{ steps.rust.outputs.channel }}
-          components: rustfmt, clippy
-      - name: Use isolated store
+      - name: Isolated state
         shell: bash
         run: |
-          test_dir="$(mktemp -d)"
-          if [ "${{ runner.os }}" = Windows ]; then test_dir="$(cygpath -m "$test_dir")"; fi
-          printf 'FORGE_DB=%s/forge.db\n' "$test_dir" >> "$GITHUB_ENV"
-      - name: Formatting (no source mutation)
+          set -euo pipefail
+          d="$(mktemp -d)"
+          if [ "${{ runner.os }}" = Windows ]; then d="$(cygpath -m "$d")"; fi
+          mkdir -p "$d/config" "$d/data" evidence
+          printf 'FORGE_DB=%s/forge.db\nFORGE_TEST_CONFIG_DIR=%s/config\nFORGE_TEST_DATA_DIR=%s/data\n' "$d" "$d" "$d" >> "$GITHUB_ENV"
+      - name: Formatting
         run: cargo fmt --all -- --check
-      - name: Architecture size guard
-        run: python scripts/ci/architecture_size.py
-      - name: TUI lints
-        run: cargo clippy --locked -p forge-agent-tui --all-targets -- -D warnings
-      - name: TUI regression tests (even if Clippy fails)
+      - name: Architecture guard
         if: success() || failure()
-        run: cargo test --locked -p forge-agent-tui
-      - name: Ensure source unchanged
-        if: always()
+        run: python scripts/ci/architecture_size.py
+      - name: Storage preference and platform compatibility
+        if: success() || failure()
         shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-store model_preference -- --nocapture 2>&1 | tee evidence/store.log
+          grep -F '3 passed; 0 failed;' evidence/store.log
+          cargo test --locked -p forge-agent-store open_shared_ 2>&1 | tee evidence/platform.log
+      - name: Config and catalog regressions
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-config --lib non_chat_models_are_detected_but_chat_models_kept
+          cargo test --locked -p forge-agent-config --test registry_reload
+      - name: CLI resolver and manual hooks (Linux)
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent --bin forge model_preference_fresh_assigned_resume_override_and_mesh
+          cargo test --locked -p forge-agent --bin forge a_resumed_session_keeps_its_stored_pin_unless_model_is_given
+          cargo test --locked -p forge-agent-core --lib model_preference_
+          cargo test --locked -p forge-agent-core failover_chooser_forbids_cross_model_switching_for_pins
+      - name: TUI regression suite
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-tui 2>&1 | tee evidence/tui.log
+      - name: TUI Clippy
+        if: success() || failure()
+        run: cargo clippy --locked -p forge-agent-tui --all-targets -- -D warnings
+      - name: Verify unchanged source
+        if: always()
         run: git diff --exit-code
-
-  baseline-platform:
-    name: Baseline platform (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-pr-tests-${{ matrix.os }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  windows-process:
+    runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 167b11ca8b4c34dcab9a25e8087e5fa1d0ebeed9
+          ref: 5e68d236adbd659fff14d7676186db38b9111b9e
           persist-credentials: false
-      - name: Verify exact upstream base
-        shell: bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ci/upstream-adaptive-pickers
+          path: fixture-source
+          persist-credentials: false
+      - name: Build exact combined source
+        shell: pwsh
         run: |
-          test "$(git rev-parse HEAD)" = "167b11ca8b4c34dcab9a25e8087e5fa1d0ebeed9"
-          rustc --version
-          test_dir="$(mktemp -d)"
-          if [ "${{ runner.os }}" = Windows ]; then test_dir="$(cygpath -m "$test_dir")"; fi
-          printf 'FORGE_DB=%s/forge.db\n' "$test_dir" >> "$GITHUB_ENV"
-      - name: Reproduce baseline platform lint or build result
-        run: cargo clippy --locked -p forge-agent-tui --all-targets -- -D warnings
-      - name: Baseline TUI regression (independent of Clippy)
-        if: success() || failure()
-        run: cargo test --locked -p forge-agent-tui
+          if ((git rev-parse HEAD).Trim() -ne '5e68d236adbd659fff14d7676186db38b9111b9e') { throw 'Wrong source' }
+          cargo build --locked --release --bin forge
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Offline release process acceptance
+        shell: pwsh
+        run: |
+          python fixture-source/scripts/ci/upstream-combined-process.py target/release/forge.exe evidence/results.json
+          if ($LASTEXITCODE -ne 0) { throw 'Acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-pr-windows-acceptance
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
