@@ -26,12 +26,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 5e68d236adbd659fff14d7676186db38b9111b9e
+          ref: 09e073cdeb4cc6b66872bc66d5ecd30dd0f72e9e
           persist-credentials: false
       - name: Verify exact PR source
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "5e68d236adbd659fff14d7676186db38b9111b9e"
+          test "$(git rev-parse HEAD)" = "09e073cdeb4cc6b66872bc66d5ecd30dd0f72e9e"
           git status --short
       - name: Isolated state
         shell: bash
@@ -54,6 +54,17 @@ jobs:
           cargo test --locked -p forge-agent-store model_preference -- --nocapture 2>&1 | tee evidence/store.log
           grep -F '3 passed; 0 failed;' evidence/store.log
           cargo test --locked -p forge-agent-store open_shared_ 2>&1 | tee evidence/platform.log
+      - name: Page-cache guard regression (platform-specific and portable)
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-store --lib page_cache:: -- --nocapture 2>&1 | tee evidence/page-cache.log
+          if [ "${{ runner.os }}" = Linux ]; then
+            grep -F '3 passed; 0 failed;' evidence/page-cache.log
+          else
+            grep -F '2 passed; 0 failed;' evidence/page-cache.log
+          fi
       - name: Config and catalog regressions
         if: success() || failure()
         shell: bash
@@ -95,17 +106,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 5e68d236adbd659fff14d7676186db38b9111b9e
+          ref: 09e073cdeb4cc6b66872bc66d5ecd30dd0f72e9e
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ci/upstream-adaptive-pickers
+          ref: c455c986cf2853ed0855c327ed465acb27216b4c
           path: fixture-source
           persist-credentials: false
       - name: Build exact combined source
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -ne '5e68d236adbd659fff14d7676186db38b9111b9e') { throw 'Wrong source' }
+          if ((git rev-parse HEAD).Trim() -ne '09e073cdeb4cc6b66872bc66d5ecd30dd0f72e9e') { throw 'Wrong source' }
           cargo build --locked --release --bin forge
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
       - name: Offline release process acceptance
