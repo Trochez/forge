@@ -1,0 +1,36 @@
+name: Windows upstream baseline Clippy diagnostic
+on:
+  push:
+    branches: [ci/upstream-adaptive-pickers]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upstream-baseline-clippy-${{ github.run_id }}
+  cancel-in-progress: false
+env:
+  CARGO_BUILD_JOBS: "2"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  RUST_MIN_STACK: "16777216"
+jobs:
+  baseline:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b80af3a64513eec1c9415c52cb2bd68b19bc5a4d
+          persist-credentials: false
+      - name: Verify exact PR source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "b80af3a64513eec1c9415c52cb2bd68b19bc5a4d"
+          git status --short
+      - name: TUI Clippy
+        if: success() || failure()
+        run: cargo clippy --locked -p forge-agent-tui --all-targets -- -D warnings
+      - name: Verify unchanged source
+        if: always()
+        run: git diff --exit-code
