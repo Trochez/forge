@@ -2,7 +2,6 @@ name: Combined upstream PR qualification
 on:
   push:
     branches: [ci/upstream-adaptive-pickers]
-    paths: [.github/workflows/upstream-picker-preflight.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,12 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 09e073cdeb4cc6b66872bc66d5ecd30dd0f72e9e
+          ref: 2346566ef4713c0c668907e01ef2e8e0fbdf4fbc
           persist-credentials: false
       - name: Verify exact PR source
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "09e073cdeb4cc6b66872bc66d5ecd30dd0f72e9e"
+          test "$(git rev-parse HEAD)" = "2346566ef4713c0c668907e01ef2e8e0fbdf4fbc"
           git status --short
       - name: Isolated state
         shell: bash
@@ -106,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 09e073cdeb4cc6b66872bc66d5ecd30dd0f72e9e
+          ref: 2346566ef4713c0c668907e01ef2e8e0fbdf4fbc
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -116,7 +115,7 @@ jobs:
       - name: Build exact combined source
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -ne '09e073cdeb4cc6b66872bc66d5ecd30dd0f72e9e') { throw 'Wrong source' }
+          if ((git rev-parse HEAD).Trim() -ne '2346566ef4713c0c668907e01ef2e8e0fbdf4fbc') { throw 'Wrong source' }
           cargo build --locked --release --bin forge
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
       - name: Offline release process acceptance
