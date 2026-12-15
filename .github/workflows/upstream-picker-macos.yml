@@ -1,0 +1,97 @@
+name: Isolated macOS PR qualification
+on:
+  push:
+    branches: [ci/upstream-adaptive-pickers]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upstream-macos-qualification-${{ github.run_id }}
+  cancel-in-progress: false
+env:
+  CARGO_BUILD_JOBS: "2"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  RUST_MIN_STACK: "16777216"
+jobs:
+  regression:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2346566ef4713c0c668907e01ef2e8e0fbdf4fbc
+          persist-credentials: false
+      - name: Verify exact PR source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "2346566ef4713c0c668907e01ef2e8e0fbdf4fbc"
+          git status --short
+      - name: Isolated state
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          if [ "${{ runner.os }}" = Windows ]; then d="$(cygpath -m "$d")"; fi
+          mkdir -p "$d/config" "$d/data" evidence
+          printf 'FORGE_DB=%s/forge.db\nFORGE_TEST_CONFIG_DIR=%s/config\nFORGE_TEST_DATA_DIR=%s/data\n' "$d" "$d" "$d" >> "$GITHUB_ENV"
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Architecture guard
+        if: success() || failure()
+        run: python scripts/ci/architecture_size.py
+      - name: Storage preference and platform compatibility
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-store model_preference -- --nocapture 2>&1 | tee evidence/store.log
+          grep -F '3 passed; 0 failed;' evidence/store.log
+          cargo test --locked -p forge-agent-store open_shared_ 2>&1 | tee evidence/platform.log
+      - name: Page-cache guard regression (platform-specific and portable)
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-store --lib page_cache:: -- --nocapture 2>&1 | tee evidence/page-cache.log
+          if [ "${{ runner.os }}" = Linux ]; then
+            grep -F '3 passed; 0 failed;' evidence/page-cache.log
+          else
+            grep -F '2 passed; 0 failed;' evidence/page-cache.log
+          fi
+      - name: Config and catalog regressions
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-config --lib non_chat_models_are_detected_but_chat_models_kept
+          cargo test --locked -p forge-agent-config --test registry_reload
+      - name: CLI resolver and manual hooks (Linux)
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent --bin forge model_preference_fresh_assigned_resume_override_and_mesh
+          cargo test --locked -p forge-agent --bin forge a_resumed_session_keeps_its_stored_pin_unless_model_is_given
+          cargo test --locked -p forge-agent-core --lib model_preference_
+          cargo test --locked -p forge-agent-core failover_chooser_forbids_cross_model_switching_for_pins
+      - name: TUI regression suite
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p forge-agent-tui 2>&1 | tee evidence/tui.log
+      - name: TUI Clippy
+        if: success() || failure()
+        run: cargo clippy --locked -p forge-agent-tui --all-targets -- -D warnings
+      - name: Verify unchanged source
+        if: always()
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-pr-tests-macos-15
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
