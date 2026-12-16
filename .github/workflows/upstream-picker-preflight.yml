@@ -19,18 +19,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 2346566ef4713c0c668907e01ef2e8e0fbdf4fbc
+          ref: 1cfcee0f1d0ef51842c9c94cbda99bf14da1890c
           persist-credentials: false
       - name: Verify exact PR source
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "2346566ef4713c0c668907e01ef2e8e0fbdf4fbc"
+          test "$(git rev-parse HEAD)" = "1cfcee0f1d0ef51842c9c94cbda99bf14da1890c"
           git status --short
       - name: Isolated state
         shell: bash
@@ -105,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 2346566ef4713c0c668907e01ef2e8e0fbdf4fbc
+          ref: 1cfcee0f1d0ef51842c9c94cbda99bf14da1890c
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -115,7 +115,7 @@ jobs:
       - name: Build exact combined source
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -ne '2346566ef4713c0c668907e01ef2e8e0fbdf4fbc') { throw 'Wrong source' }
+          if ((git rev-parse HEAD).Trim() -ne '1cfcee0f1d0ef51842c9c94cbda99bf14da1890c') { throw 'Wrong source' }
           cargo build --locked --release --bin forge
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
       - name: Offline release process acceptance
