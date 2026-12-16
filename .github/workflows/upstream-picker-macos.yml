@@ -1,7 +1,7 @@
-name: Native macOS Intel PR qualification
+name: Native Apple Silicon PR qualification
 on:
   push:
-    branches: [ci/macos-intel-qualification]
+    branches: [ci/review-ready-1929]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ env:
   RUST_MIN_STACK: "16777216"
 jobs:
   regression:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -28,14 +28,14 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "1cfcee0f1d0ef51842c9c94cbda99bf14da1890c"
           git status --short
-      - name: Verify native macOS Intel runner
+      - name: Verify native Apple Silicon runner
         shell: bash
         run: |
           set -euo pipefail
           sw_vers
           uname -m
           test "$(uname -s)" = Darwin
-          test "$(uname -m)" = x86_64
+          test "$(uname -m)" = arm64
           rustc -Vv
           cargo -V
       - name: Isolated state
