@@ -1,7 +1,5 @@
 name: Native Apple Silicon PR qualification
 on:
-  push:
-    branches: [ci/review-ready-1929]
   workflow_dispatch:
 permissions:
   contents: read

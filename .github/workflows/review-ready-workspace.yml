@@ -1,4 +1,4 @@
-name: PR 1929 full workspace qualification
+name: PR 1929 corrected workspace and portable release qualification
 on:
   push:
     branches: [ci/review-ready-1929]
@@ -31,35 +31,28 @@ jobs:
           test "$(git rev-parse HEAD)" = "1cfcee0f1d0ef51842c9c94cbda99bf14da1890c"
           d="$(mktemp -d)"
           mkdir -p "$d/config" "$d/data" evidence
-          printf 'FORGE_DB=%s/forge.db\nFORGE_TEST_CONFIG_DIR=%s/config\nFORGE_TEST_DATA_DIR=%s/data\n' "$d" "$d" "$d" >> "$GITHUB_ENV"
+          printf 'FORGE_DB=%s/forge.db\n' "$d" >> "$GITHUB_ENV"
           rustc -Vv | tee evidence/toolchain.log
           df -h
       - name: Native all-features dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev libssl-dev build-essential
-      - name: Workspace and vendor formatting
-        run: |
-          cargo fmt --all -- --check
-          cargo fmt --manifest-path vendor/genai-0.6.5/Cargo.toml -- --check
-      - name: Workspace and vendor Clippy (upstream script)
-        if: success() || failure()
+      - name: Full workspace tests with upstream-compatible isolation
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/ci/rust-checks.sh 2>&1 | tee evidence/clippy.log
-      - name: Full workspace tests
-        if: success() || failure()
+          unset FORGE_TEST_CONFIG_DIR FORGE_TEST_DATA_DIR
+          test -n "$FORGE_DB"
+          cargo test --locked --all --all-features --no-fail-fast 2>&1 | tee evidence/workspace-tests.log
+      - name: Diagnose process-detection failure in candidate
+        if: failure()
         shell: bash
         run: |
           set -euo pipefail
-          cargo test --locked --all --all-features 2>&1 | tee evidence/workspace-tests.log
-      - name: Vendored genai tests
-        if: success() || failure()
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo test --locked --manifest-path vendor/genai-0.6.5/Cargo.toml 2>&1 | tee evidence/vendor-tests.log
+          unset FORGE_TEST_CONFIG_DIR FORGE_TEST_DATA_DIR
+          test_name=cli::commands::switch::tests::an_unlinked_transcript_is_open_when_a_claude_runs_in_the_directory_it_records
+          cargo test --locked --all-features -p forge-agent --bin forge "$test_name" -- --exact --nocapture 2>&1 | tee evidence/process-candidate.log
       - name: Verify unchanged source
         if: always()
         run: git diff --exit-code
@@ -83,18 +76,18 @@ jobs:
           test "$(git rev-parse HEAD)" = "1cfcee0f1d0ef51842c9c94cbda99bf14da1890c"
           d="$(mktemp -d)"
           mkdir -p "$d/config" "$d/data" evidence
-          printf 'FORGE_DB=%s/forge.db\nFORGE_TEST_CONFIG_DIR=%s/config\nFORGE_TEST_DATA_DIR=%s/data\n' "$d" "$d" "$d" >> "$GITHUB_ENV"
+          printf 'FORGE_DB=%s/forge.db\n' "$d" >> "$GITHUB_ENV"
       - name: Linux release build
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --locked --bin forge 2>&1 | tee evidence/release.log
+          bash scripts/ci/build-portable-linux.sh x86_64-unknown-linux-gnu 2>&1 | tee evidence/release.log
       - name: Release smoke
         shell: bash
         run: |
           set -euo pipefail
-          target/release/forge --version | tee evidence/version.log
-          scripts/check-linux-runtime-deps.sh target/release/forge | tee evidence/runtime-deps.log
+          target/x86_64-unknown-linux-gnu/release/forge --version | tee evidence/version.log
+          scripts/check-linux-runtime-deps.sh target/x86_64-unknown-linux-gnu/release/forge | tee evidence/runtime-deps.log
       - name: Verify unchanged source
         if: always()
         run: git diff --exit-code

@@ -45,3 +45,7 @@ The adaptive layout is terminal-specific. Desktop/web/mobile do not consume the 
 ## Remaining maintainer action
 
 Authorize official workflows for the fork PR. The old PR description is stale; use the suggested replacement in this guide's companion PR message. Do not merge until branch protection is satisfied.
+
+## Qualification correction — 2026-12-16
+
+Run [49916807795](https://github.com/Trochez/forge/actions/runs/49916807795) passed workspace/vendor formatting, strict workspace/vendor Clippy, vendor tests and native Linux release build. The CLI test binary reported 2291 passed, 16 failed, 2 ignored. The global FORGE_TEST_CONFIG_DIR and FORGE_TEST_DATA_DIR overrides take precedence over XDG directories used by account-sync and outage fixtures, so the full suite must run without them (still with an isolated FORGE_DB). A process-detection test also failed; attribution remains pending. The native Ubuntu release uses glibc 2.39 and is not a portable artifact; use the repository's pinned Bullseye build script and unchanged runtime-dependency check. Apple Silicon run [49916804986](https://github.com/Trochez/forge/actions/runs/49916804986) was cancelled with no steps/logs. Do not infer a code failure or an ARM64 pass. Keep previously passing checks as evidence for this unchanged candidate. The corrected workflow reruns only full tests and portable Linux release. No candidate code changed.
