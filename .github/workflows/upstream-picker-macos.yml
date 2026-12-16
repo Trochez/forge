@@ -1,5 +1,7 @@
-name: Isolated macOS PR qualification
+name: Native macOS Intel PR qualification
 on:
+  push:
+    branches: [ci/macos-intel-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +16,7 @@ env:
   RUST_MIN_STACK: "16777216"
 jobs:
   regression:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -26,6 +28,16 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "1cfcee0f1d0ef51842c9c94cbda99bf14da1890c"
           git status --short
+      - name: Verify native macOS Intel runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = x86_64
+          rustc -Vv
+          cargo -V
       - name: Isolated state
         shell: bash
         run: |
@@ -89,7 +101,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: combined-pr-tests-macos-15
+          name: combined-pr-tests-macos-15-intel
           path: evidence/
           if-no-files-found: warn
           retention-days: 7
