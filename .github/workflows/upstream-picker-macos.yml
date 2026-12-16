@@ -1,7 +1,5 @@
 name: Isolated macOS PR qualification
 on:
-  push:
-    branches: [ci/upstream-adaptive-pickers]
   workflow_dispatch:
 permissions:
   contents: read

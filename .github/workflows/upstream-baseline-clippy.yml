@@ -1,7 +1,5 @@
 name: Windows upstream baseline Clippy diagnostic
 on:
-  push:
-    branches: [ci/upstream-adaptive-pickers]
   workflow_dispatch:
 permissions:
   contents: read
