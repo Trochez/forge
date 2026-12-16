@@ -1,0 +1,110 @@
+name: PR 1929 fixture root-cause qualification
+on:
+  push:
+    branches: [ci/fixture-root-cause-1929]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_BUILD_JOBS: "2"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  RUST_MIN_STACK: "16777216"
+  RUSTFLAGS: "-D warnings"
+jobs:
+  baseline-comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b80af3a64513eec1c9415c52cb2bd68b19bc5a4d
+          persist-credentials: false
+      - name: Prepare disposable test environment
+        run: |
+          test "$(git rev-parse HEAD)" = "b80af3a64513eec1c9415c52cb2bd68b19bc5a4d"
+          d="$(mktemp -d)"
+          printf 'FORGE_DB=%s/forge.db\n' "$d" >> "$GITHUB_ENV"
+          mkdir -p evidence
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libssl-dev build-essential
+      - name: Reproduce shell fixture behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          printf 'fixture' | /bin/sh -c 'cat <&0 >"$1" & wait' sh "$d/old"
+          printf 'fixture' | /bin/sh -c 'exec cat >"$1"' sh "$d/new"
+          wc -c "$d/old" "$d/new" | tee evidence/shell.log
+          test "$(cat "$d/new")" = fixture
+      - name: Record original upstream test outcomes (diagnostic only)
+        shell: bash
+        run: |
+          set -uo pipefail
+          cargo test --locked --all-features -p forge-agent --bin forge cli::commands::switch::tests::an_unlinked_transcript_is_open_when_a_claude_runs_in_the_directory_it_records -- --exact --nocapture 2>&1 | tee evidence/base-process.log
+          p=${PIPESTATUS[0]}
+          cargo test --locked --all-features -p forge-agent-lsp --lib server::tests:: -- --nocapture 2>&1 | tee evidence/base-lsp.log
+          l=${PIPESTATUS[0]}
+          printf 'original_process_exit=%s\noriginal_lsp_exit=%s\n' "$p" "$l" | tee evidence/base-exit-codes.txt
+          # Record both outcomes; original tests are diagnostic, not the corrected gate.
+          grep -q 'test result:' evidence/base-process.log && grep -q 'test result:' evidence/base-lsp.log
+      - name: Checkout isolated fixture fix
+        shell: bash
+        run: |
+          git fetch --no-tags origin refs/heads/fix/upstream-test-fixtures-1929
+          git checkout --detach 7842d2b7f5fa76a16917a2479691fa8e4199b035
+          test "$(git rev-parse HEAD)" = "7842d2b7f5fa76a16917a2479691fa8e4199b035"
+      - name: Verify corrected upstream fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo test --locked --all-features -p forge-agent --bin forge cli::commands::switch::tests::an_unlinked_transcript_is_open_when_a_claude_runs_in_the_directory_it_records -- --exact --nocapture 2>&1 | tee evidence/fixed-process.log
+          cargo test --locked --all-features -p forge-agent-lsp --lib server::tests:: -- --nocapture 2>&1 | tee evidence/fixed-lsp.log
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-fixture-comparison
+          path: evidence/
+          retention-days: 14
+  hardened-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 042bed1f20a00c5c28025edc0b1f42f3077c054b
+          persist-credentials: false
+      - name: Verify exact experimental candidate and isolate state
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "042bed1f20a00c5c28025edc0b1f42f3077c054b"
+          d="$(mktemp -d)"
+          printf 'FORGE_DB=%s/forge.db\n' "$d" >> "$GITHUB_ENV"
+          mkdir -p evidence
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libssl-dev build-essential
+      - name: Formatting and strict Clippy on affected crates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -p forge-agent -p forge-agent-lsp -- -D warnings 2>&1 | tee evidence/clippy.log
+      - name: Full workspace without exclusions
+        if: success() || failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset FORGE_TEST_CONFIG_DIR FORGE_TEST_DATA_DIR
+          cargo test --locked --all --all-features --no-fail-fast 2>&1 | tee evidence/workspace-tests.log
+      - name: Verify unchanged source
+        if: always()
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hardened-candidate-workspace
+          path: evidence/
+          retention-days: 14
