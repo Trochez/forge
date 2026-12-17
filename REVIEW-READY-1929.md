@@ -27,10 +27,48 @@ bash scripts/ci/build-portable-linux.sh x86_64-unknown-linux-gnu
 scripts/check-linux-runtime-deps.sh target/x86_64-unknown-linux-gnu/release/forge
 ```
 
+## Measured rendering evidence — 16 December 2026 (Colombia time)
+
+[Successful run 49965667947](https://github.com/Trochez/forge/actions/runs/49965667947), [artifact 17076947277](https://github.com/Trochez/forge/actions/runs/49965667947/artifacts/17076947277). Same runner, release tests, 5,000 synthetic catalog rows, 100 samples following ten warmups. Test instrumentation only, not part of PR.
+
+| Operation | Base p50/p95 µs | Candidate p50/p95 µs |
+|---|---:|---:|
+| Filter | 64 / 78 | 59 / 72 |
+| Navigate | 1 / 1 | 1 / 1 |
+| Filtered render, 24 columns | 45 / 67 | 51 / 63 |
+| Filtered render, 40 columns | 50 / 67 | 57 / 64 |
+| Filtered render, 80 columns | 61 / 70 | 68 / 75 |
+| Filtered render, 120 columns | 68 / 76 | 80 / 87 |
+
+All measured p95 values below 100 µs; modest render overhead trades for readability. No statistical generalization, memory benchmark, unfiltered render benchmark, or end-to-end UI latency claimed. Actual Ratatui buffers demonstrate full provider-qualified model IDs and skill palette names at 24/40/80/120 columns, command center at 40/80/120. Command center is blank at 24 columns on both base and candidate, a pre-existing limitation. Buffer capture does not establish live terminal interaction or color/highlight fidelity.
+
+```text
+Base, 24 columns:
+│  ❯ provider…  avai…  │
+
+Candidate, 24 columns:
+│  ❯ fixture::provide  │
+│    r/very-long-mode  │
+│    l-identifier-wit  │
+│    h-distinct-suffi  │
+│    x-4321            │
+```
+
+## Shared interface scope audit
+
+- No mobile, Tauri, protocol, or dependency manifest files changed in the 30-file PR. Upstream changed-groups.sh classifies Rust changes as Rust/format/release, not mobile_app/mobile_tauri. Official aggregate checks still require authorization.
+- Expo native, react-native-web, and Tauri share the same TypeScript UI (docs/architecture/mobile-desktop-parity.md). Tauri is a standalone shell wrapping the web export (mobile/src-tauri/Cargo.toml).
+- The adaptive Ratatui layout changes are terminal-specific; they do not implement new remote picker layouts. The existing models screen uses searchable rows and accessibility labels, not the TUI renderer.
+- The existing remote new-session form remembers project/server-specific defaults in secure storage (mobile/src/lib/newSessionDefaults.ts), preserves explicitly touched fields and sends an explicit model when selected (mobile/src/app/new-session.tsx). This is distinct from the new local database-wide remembered preference.
+- hooks_model.rs writes the remembered preference on command/picker sources and uses session-only pinning on sdk sources; existing core tests cover SDK isolation, Mesh and veto. CLI startup gives explicit model/resume precedence. These are code/test observations, not certification of every live remote path or proof of feature parity.
+- Under AGENTS.md, the maintainer must accept the local-only persistence boundary in writing or require a linked follow-up before release; live verification remains pending. The test-only fixes do not alter production remote UI. Do not claim all surfaces share the new global default.
+- Independent shared-app lint, typecheck, Vitest, parity guards and web export are dispatched on exact HEAD. They are additional evidence, not a substitute for live UI validation or official checks.
+- Apple Silicon remains unverified: macos-15 and macos-26 were cancelled without job steps. No more blind retries; use a confirmed available native ARM64 runner or maintainer-approved exception. Intel macOS is already qualified on the production-identical ancestor.
+
 ## Remaining review items
 
 - Official CI, security and mobile checks require maintainer authorization; do not merge before branch protection passes.
 - Native Apple Silicon has repeatedly been cancelled before job steps; no ARM64 certification claimed.
-- Actual before/after terminal buffer captures and 5,000-model timing instrumentation dispatched separately: base 8c40e0906fff30ae317b0a1f73d1ed62b9a5ca44, candidate 695aefbd22f18fd85bebb65a35c9e919f8d3e748. These measurement commits are not the PR HEAD and add only test instrumentation. No performance result claimed before run completion.
-- Adaptive layout is TUI-specific; shared persistence behavior requires review of remote/desktop/web/mobile semantics and live verification where relevant.
+- Completed actual before/after terminal buffer captures and 5,000-model timing instrumentation: base 8c40e0906fff30ae317b0a1f73d1ed62b9a5ca44, candidate 695aefbd22f18fd85bebb65a35c9e919f8d3e748. These measurement commits are not the PR HEAD and add only test instrumentation. Results above.
+- Shared interface source audit completed above; independent app checks and live verification/maintainer scope decision pending.
 - The PR title/body require updating by an authorized author; previous API attempts returned 403. See PR-BODY-1929.md.

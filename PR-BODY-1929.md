@@ -16,6 +16,8 @@ Production-identical ancestor `1cfcee0` passed [Linux/Windows qualification](htt
 
 ## Review notes
 
-Official upstream CI/security/mobile approval remains required. Visual captures and measured performance are being collected in separate evidence branches, not in the proposed diff. The layout changes are terminal-specific; shared remembered preference behavior deserves review against remote and other surfaces.
+Official upstream CI/security/mobile approval remains required. [Visual captures and measured performance](https://github.com/Trochez/forge/actions/runs/49965667947) completed successfully: 5,000 models, 100 samples, all measured p95 < 100 µs. Full IDs and skill names are visible in actual terminal buffers; command center at 24 columns remains blank in both versions. The layout changes are Ratatui-specific. The existing shared native/web/Tauri UI remembers per-server/project defaults, whereas the new CLI preference is local database-wide. Remote SDK switching intentionally remains session-only. No mobile/protocol files changed. Please confirm this local-only scope or request a linked cross-surface follow-up under AGENTS.md; live UI verification remains pending.
 
 Thank you for reviewing. The test-only fixture corrections can be considered separately if preferred.
+
+Suggested title: `fix(tui): adaptive model and skill pickers; remember local model selection`

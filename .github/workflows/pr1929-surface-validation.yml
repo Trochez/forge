@@ -1,0 +1,77 @@
+name: PR 1929 shared interface qualification
+on:
+  push:
+    branches: [evidence/pr1929-surface-validation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shared-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 4f1273cac423d8c2e64a2c57eb966d1db68ed3b3
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact HEAD and upstream change classification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4f1273cac423d8c2e64a2c57eb966d1db68ed3b3"
+          mkdir -p evidence
+          EVENT_NAME=pull_request BASE_SHA=b80af3a64513eec1c9415c52cb2bd68b19bc5a4d HEAD_SHA=4f1273cac423d8c2e64a2c57eb966d1db68ed3b3 bash scripts/ci/changed-groups.sh | tee evidence/classification.log
+          git diff --name-only b80af3a64513eec1c9415c52cb2bd68b19bc5a4d 4f1273cac423d8c2e64a2c57eb966d1db68ed3b3 -- mobile protocol | tee evidence/surface-diff.txt
+      - name: Shared interface parity and Tauri version guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check-mobile-parity.py | tee evidence/parity.log
+          python3 scripts/test-mobile-parity.py
+          python3 scripts/ci/check-tauri-versions.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install locked app dependencies
+        working-directory: mobile
+        run: npm ci
+      - name: Shared app lint
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint -- --max-warnings=0 2>&1 | tee ../evidence/lint.log
+      - name: Typecheck
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --no-install tsc --noEmit 2>&1 | tee ../evidence/typecheck.log
+      - name: Full shared app tests
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm test 2>&1 | tee ../evidence/tests.log
+      - name: Export shared web app
+        working-directory: mobile
+        env:
+          METRO_MAX_WORKERS: "2"
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --no-install expo export -p web 2>&1 | tee ../evidence/web-export.log
+      - name: Bundle size budget
+        run: python3 scripts/ci/bundle_size.py
+      - name: Confirm source unchanged
+        if: always()
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr1929-shared-interface-evidence
+          path: evidence/
+          retention-days: 30
