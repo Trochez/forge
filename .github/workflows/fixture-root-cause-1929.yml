@@ -13,62 +13,38 @@ env:
   RUST_MIN_STACK: "16777216"
   RUSTFLAGS: "-D warnings"
 jobs:
-  baseline-comparison:
+  baseline-shell-fixture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: b80af3a64513eec1c9415c52cb2bd68b19bc5a4d
+          ref: 5f3ebb3d511392464311cdeb5ccf3af4a1637d97
           persist-credentials: false
-      - name: Prepare disposable test environment
+      - name: Prepare exact corrected upstream and isolated state
+        shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "b80af3a64513eec1c9415c52cb2bd68b19bc5a4d"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5f3ebb3d511392464311cdeb5ccf3af4a1637d97"
           d="$(mktemp -d)"
           printf 'FORGE_DB=%s/forge.db\n' "$d" >> "$GITHUB_ENV"
           mkdir -p evidence
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev libssl-dev build-essential
-      - name: Reproduce shell fixture behavior
-        shell: bash
-        run: |
-          set -euo pipefail
-          d="$(mktemp -d)"
-          printf 'fixture' | /bin/sh -c 'cat <&0 >"$1" & wait' sh "$d/old"
-          printf 'fixture' | /bin/sh -c 'exec cat >"$1"' sh "$d/new"
-          wc -c "$d/old" "$d/new" | tee evidence/shell.log
-          test "$(cat "$d/new")" = fixture
-      - name: Record original upstream test outcomes (diagnostic only)
-        shell: bash
-        run: |
-          set +e
-          set -uo pipefail
-          cargo test --locked --all-features -p forge-agent --bin forge cli::commands::switch::tests::an_unlinked_transcript_is_open_when_a_claude_runs_in_the_directory_it_records -- --exact --nocapture 2>&1 | tee evidence/base-process.log
-          p=${PIPESTATUS[0]}
-          cargo test --locked --all-features -p forge-agent-lsp --lib server::tests:: -- --nocapture 2>&1 | tee evidence/base-lsp.log
-          l=${PIPESTATUS[0]}
-          printf 'original_process_exit=%s\noriginal_lsp_exit=%s\n' "$p" "$l" | tee evidence/base-exit-codes.txt
-          set -e
-          # Record both outcomes; original tests are diagnostic, not the corrected gate.
-          grep -q 'test result:' evidence/base-process.log && grep -q 'test result:' evidence/base-lsp.log
-      - name: Checkout isolated fixture fix
-        shell: bash
-        run: |
-          git fetch --no-tags origin refs/heads/fix/upstream-test-fixtures-1929
-          git checkout --detach 655429720b2ac1a3888002c846f76f9c7701d74f
-          test "$(git rev-parse HEAD)" = "655429720b2ac1a3888002c846f76f9c7701d74f"
-      - name: Verify corrected upstream fixtures
+      - name: Validate shell fixture with unchanged upstream production code
         shell: bash
         run: |
           set -euo pipefail
           cargo fmt --all -- --check
-          cargo test --locked --all-features -p forge-agent --bin forge cli::commands::switch::tests::an_unlinked_transcript_is_open_when_a_claude_runs_in_the_directory_it_records -- --exact --nocapture 2>&1 | tee evidence/fixed-process.log
-          cargo test --locked --all-features -p forge-agent-lsp --lib server::tests:: -- --nocapture 2>&1 | tee evidence/fixed-lsp.log
+          for iteration in $(seq 1 10); do
+            echo "Detached fixture iteration $iteration"
+            cargo test --locked --all-features -p forge-agent-tools --lib shell::tests::exec::output_survives_a_detached_process_holding_the_pipe -- --exact --nocapture
+          done 2>&1 | tee evidence/shell-fixture-stability.log
           git diff --exit-code
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: upstream-fixture-comparison
+          name: upstream-shell-fixture-stability
           path: evidence/
           retention-days: 14
   hardened-candidate:
@@ -77,12 +53,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ece4fa5c7ce8d86c9d77376ca8e0fb1f1e9c1eda
+          ref: 4f1273cac423d8c2e64a2c57eb966d1db68ed3b3
           persist-credentials: false
       - name: Verify exact experimental candidate and isolate state
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "ece4fa5c7ce8d86c9d77376ca8e0fb1f1e9c1eda"
+          test "$(git rev-parse HEAD)" = "4f1273cac423d8c2e64a2c57eb966d1db68ed3b3"
           d="$(mktemp -d)"
           printf 'FORGE_DB=%s/forge.db\n' "$d" >> "$GITHUB_ENV"
           mkdir -p evidence
@@ -93,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fmt --all -- --check
-          cargo clippy --locked --all-targets --all-features -p forge-agent -p forge-agent-lsp -- -D warnings 2>&1 | tee evidence/clippy.log
+          cargo clippy --locked --all-targets --all-features -p forge-agent -p forge-agent-lsp -p forge-agent-tools -- -D warnings 2>&1 | tee evidence/clippy.log
       - name: Targeted stability gate before full workspace
         shell: bash
         run: |
@@ -104,6 +80,14 @@ jobs:
             cargo test --locked --all-features -p forge-agent --bin forge cli::commands::switch::tests::an_unlinked_transcript_is_open_when_a_claude_runs_in_the_directory_it_records -- --exact --nocapture
             cargo test --locked --all-features -p forge-agent-lsp --lib server::tests:: -- --nocapture
           done 2>&1 | tee evidence/fixture-stability.log
+      - name: Detached shell stability gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          for iteration in $(seq 1 10); do
+            echo "Detached fixture iteration $iteration"
+            cargo test --locked --all-features -p forge-agent-tools --lib shell::tests::exec::output_survives_a_detached_process_holding_the_pipe -- --exact --nocapture
+          done 2>&1 | tee evidence/shell-fixture-stability.log
       - name: Full workspace without exclusions
         shell: bash
         run: |
