@@ -503,3 +503,88 @@ pub(crate) fn hints(app: &App) -> Option<Vec<Hint>> {
     }
     None
 }
+
+
+#[cfg(test)]
+mod pr1929_evidence {
+    use super::*;
+    use crate::commands::PaletteEntry;
+    use crate::picker::PickerRow;
+    use ratatui::{backend::TestBackend, Terminal};
+    use std::time::Instant;
+
+    fn capture(app: &App, width: u16, render: fn(&mut Frame, Rect, &App)) {
+        let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+        terminal.draw(|frame| render(frame, frame.area(), app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        for y in 0..24 {
+            let line: String = (0..width).map(|x| buffer[(x, y)].symbol()).collect();
+            println!("{line}");
+        }
+    }
+
+    fn percentiles(name: &str, mut values: Vec<u128>) {
+        values.sort_unstable();
+        println!("METRIC {name} samples={} p50_us={} p95_us={}",
+            values.len(), values[values.len()/2], values[(values.len()*95).div_ceil(100)-1]);
+    }
+
+    #[test]
+    fn render_and_measure() {
+        let mut app = App::default();
+        let rows = (0..5000).map(|i| PickerRow {
+            id: format!("fixture::provider/very-long-model-identifier-with-distinct-suffix-{i:04}"),
+            title: format!("provider/very-long-model-identifier-with-distinct-suffix-{i:04}"),
+            subtitle: "available".into(),
+        }).collect();
+        app.picker.open_with(PickerKind::ModelPin, "Models", rows);
+        let mut filter = Vec::new();
+        let mut navigate = Vec::new();
+        for i in 0..110 {
+            app.picker.query = format!("suffix-{:04}", i*41);
+            let started = Instant::now();
+            app.picker.clamp();
+            assert_eq!(app.picker.matches().len(), 1);
+            let elapsed = started.elapsed().as_micros();
+            if i >= 10 { filter.push(elapsed); }
+            app.picker.query.clear();
+            app.picker.home();
+            let started = Instant::now();
+            app.picker.move_down();
+            std::hint::black_box(app.picker.selected_row().unwrap());
+            if i >= 10 { navigate.push(started.elapsed().as_micros()); }
+        }
+        percentiles("filter_5000", filter);
+        percentiles("navigate_5000", navigate);
+        for width in [24, 40, 80, 120] {
+            app.picker.query = "suffix-4321".into();
+            app.picker.clamp();
+            assert!(app.picker.selected_row().unwrap().id.ends_with("4321"));
+            println!("BUFFER model width={width}");
+            capture(&app, width, render_picker);
+            let mut samples = Vec::new();
+            let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+            for i in 0..110 {
+                let started = Instant::now();
+                terminal.draw(|frame| render_picker(frame, frame.area(), &app)).unwrap();
+                if i >= 10 { samples.push(started.elapsed().as_micros()); }
+            }
+            percentiles(&format!("filtered_render_{width}"), samples);
+        }
+        app.picker.close();
+        app.palette.extra.push(PaletteEntry {
+            name: "critical-path-planner-for-large-projects-with-long-name".into(),
+            desc: "Fixture skill (skill)".into(),
+            usage: String::new(),
+        });
+        app.palette.open_with("critical-path");
+        app.command_center.open();
+        app.command_center.query = "critical-path".into();
+        for width in [24, 40, 80, 120] {
+            println!("BUFFER skill_palette width={width}");
+            capture(&app, width, render_palette);
+            println!("BUFFER skill_center width={width}");
+            capture(&app, width, render_command_center);
+        }
+    }
+}
