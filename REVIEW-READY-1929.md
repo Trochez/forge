@@ -62,13 +62,23 @@ Candidate, 24 columns:
 - The existing remote new-session form remembers project/server-specific defaults in secure storage (mobile/src/lib/newSessionDefaults.ts), preserves explicitly touched fields and sends an explicit model when selected (mobile/src/app/new-session.tsx). This is distinct from the new local database-wide remembered preference.
 - hooks_model.rs writes the remembered preference on command/picker sources and uses session-only pinning on sdk sources; existing core tests cover SDK isolation, Mesh and veto. CLI startup gives explicit model/resume precedence. These are code/test observations, not certification of every live remote path or proof of feature parity.
 - Under AGENTS.md, the maintainer must accept the local-only persistence boundary in writing or require a linked follow-up before release; live verification remains pending. The test-only fixes do not alter production remote UI. Do not claim all surfaces share the new global default.
-- Independent shared-app lint, typecheck, Vitest, parity guards and web export are dispatched on exact HEAD. They are additional evidence, not a substitute for live UI validation or official checks.
+- Independent shared-app lint, typecheck, Vitest, parity guards and web export passed on exact HEAD. They are additional evidence, not a substitute for live UI validation or official checks.
 - Apple Silicon remains unverified: macos-15 and macos-26 were cancelled without job steps. No more blind retries; use a confirmed available native ARM64 runner or maintainer-approved exception. Intel macOS is already qualified on the production-identical ancestor.
+
+## Shared application acceptance — 16 December 2026 (Colombia time)
+
+[Run 49967818536](https://github.com/Trochez/forge/actions/runs/49967818536) SUCCESS on exact PR HEAD 4f1273cac423d8c2e64a2c57eb966d1db68ed3b3; [artifact 17076343220](https://github.com/Trochez/forge/actions/runs/49967818536/artifacts/17076343220). All steps passed: upstream change classification (rust_fmt, rust, release_build), parity inventory (146 files, 73 behavioral boundaries), parity guard tests, compatible Tauri crate 2.12.5/API 2.12.4, locked npm install, strict lint, typecheck, 326 Vitest files / 2,056 tests / zero failures, web export, bundle budget and unchanged source. Bundle entry 4,932,296 bytes and total JS 5,365,384 bytes, both +2.8% versus the repository's stored budget baseline, within budget. That comparison is not a measurement of the PR's effect. Non-blocking React BoundedList key warnings and Node/action deprecation warnings were emitted. No native Tauri build, live UI test, or security approval is implied by this run.
+
+## Handoff decision
+
+**Independent qualification complete within the measured scope. GO-REVIEW-READY remains conditional**, not a merge approval. Three consecutive independent runs passed: 49950060227 (workspace), 49965667947 (render/performance), 49967818536 (shared app). 9,220 Rust and 2,056 TypeScript tests passed, with 48 existing ignored Rust tests and 150 additional repeated fixture checks. The latter are repetitions, not unique tests. No new execution is necessary on the unchanged HEAD merely to repeat these results.
+
+Official checks on 4f1273cac423d8c2e64a2c57eb966d1db68ed3b3: [CI](https://github.com/Adulari/forge/actions/runs/49965303028), [security](https://github.com/Adulari/forge/actions/runs/49965302999), [mobile-typecheck](https://github.com/Adulari/forge/actions/runs/49965303072) all action_required. Maintainer florisvoskamp is already requested; no submitted reviews, review threads or comments observed at handoff. Do not re-request or spam. Author should update the stale title/body using PR-BODY-1929.md. Maintainer should authorize the official checks and decide whether the local-only persistence scope is acceptable or requires linked cross-surface follow-up before release. Native ARM64 and live UI verification are not certified. No merge until required gates and review decisions are satisfied.
 
 ## Remaining review items
 
 - Official CI, security and mobile checks require maintainer authorization; do not merge before branch protection passes.
 - Native Apple Silicon has repeatedly been cancelled before job steps; no ARM64 certification claimed.
 - Completed actual before/after terminal buffer captures and 5,000-model timing instrumentation: base 8c40e0906fff30ae317b0a1f73d1ed62b9a5ca44, candidate 695aefbd22f18fd85bebb65a35c9e919f8d3e748. These measurement commits are not the PR HEAD and add only test instrumentation. Results above.
-- Shared interface source audit completed above; independent app checks and live verification/maintainer scope decision pending.
+- Shared interface source audit completed above; independent app checks passed; live verification/maintainer scope decision pending.
 - The PR title/body require updating by an authorized author; previous API attempts returned 403. See PR-BODY-1929.md.

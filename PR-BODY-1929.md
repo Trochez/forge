@@ -14,10 +14,12 @@ Exact HEAD `4f1273cac423d8c2e64a2c57eb966d1db68ed3b3`: [full qualification](http
 
 Production-identical ancestor `1cfcee0` passed [Linux/Windows qualification](https://github.com/Trochez/forge/actions/runs/49901912817), [macOS Intel](https://github.com/Trochez/forge/actions/runs/49911012757), workspace/vendor Clippy and vendor tests, and [portable Linux release](https://github.com/Trochez/forge/actions/runs/49921256971). Later commits are test-only. ARM64 qualification was cancelled before starting; no ARM64 pass claimed.
 
+[Shared application qualification](https://github.com/Trochez/forge/actions/runs/49967818536) passed on exact HEAD: 326 Vitest files, 2,056 tests, zero failures; strict lint, typecheck, parity guards, Tauri version compatibility, web export and bundle budget passed. This is not a native Tauri build or live UI certification.
+
+Full reviewer dossier: https://github.com/Trochez/forge/blob/evidence/pr1929-final-review/REVIEW-READY-1929.md
+
 ## Review notes
 
 Official upstream CI/security/mobile approval remains required. [Visual captures and measured performance](https://github.com/Trochez/forge/actions/runs/49965667947) completed successfully: 5,000 models, 100 samples, all measured p95 < 100 µs. Full IDs and skill names are visible in actual terminal buffers; command center at 24 columns remains blank in both versions. The layout changes are Ratatui-specific. The existing shared native/web/Tauri UI remembers per-server/project defaults, whereas the new CLI preference is local database-wide. Remote SDK switching intentionally remains session-only. No mobile/protocol files changed. Please confirm this local-only scope or request a linked cross-surface follow-up under AGENTS.md; live UI verification remains pending.
 
 Thank you for reviewing. The test-only fixture corrections can be considered separately if preferred.
-
-Suggested title: `fix(tui): adaptive model and skill pickers; remember local model selection`
