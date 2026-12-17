@@ -1,0 +1,52 @@
+name: PR 1929 render and performance evidence
+on:
+  push:
+    branches: [evidence/pr1929-review]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_BUILD_JOBS: "2"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8c40e0906fff30ae317b0a1f73d1ed62b9a5ca44
+          persist-credentials: false
+      - name: Prepare isolated measurement
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "8c40e0906fff30ae317b0a1f73d1ed62b9a5ca44"
+          d="$(mktemp -d)"
+          printf 'FORGE_DB=%s/forge.db\n' "$d" >> "$GITHUB_ENV"
+          mkdir -p evidence
+          rustc -Vv | tee evidence/toolchain.txt
+          lscpu > evidence/cpu.txt
+      - name: Baseline actual render buffers and timings
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p forge-agent-tui pr1929_evidence::render_and_measure -- --nocapture --test-threads=1 2>&1 | tee evidence/base.log
+          grep -q 'METRIC filter_5000' evidence/base.log
+      - name: Candidate actual render buffers and timings
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/evidence/pr1929-candidate-render
+          git checkout --detach 695aefbd22f18fd85bebb65a35c9e919f8d3e748
+          test "$(git rev-parse HEAD)" = "695aefbd22f18fd85bebb65a35c9e919f8d3e748"
+          cargo test --release --locked -p forge-agent-tui pr1929_evidence::render_and_measure -- --nocapture --test-threads=1 2>&1 | tee evidence/candidate.log
+          grep -q 'METRIC filter_5000' evidence/candidate.log
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr1929-render-performance
+          path: evidence/
+          retention-days: 30

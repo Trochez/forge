@@ -1,55 +1,36 @@
-# PR #1929 — reviewer guide and reproducible qualification
+# PR #1929 — review dossier
 
-Candidate: [1cfcee0f1d0ef51842c9c94cbda99bf14da1890c](https://github.com/Trochez/forge/commit/1cfcee0f1d0ef51842c9c94cbda99bf14da1890c)
-Base: b80af3a64513eec1c9415c52cb2bd68b19bc5a4d. Review: https://github.com/Adulari/forge/pull/1929/files
+**Current PR HEAD:** [4f1273cac423d8c2e64a2c57eb966d1db68ed3b3](https://github.com/Trochez/forge/commit/4f1273cac423d8c2e64a2c57eb966d1db68ed3b3); upstream base b80af3a64513eec1c9415c52cb2bd68b19bc5a4d. This dossier and measurement instrumentation are outside the PR.
 
-This dossier is on a separate CI branch, not in the proposed upstream diff.
+## Scope and review order
 
-## Suggested review order
+1. Adaptive terminal model and skill pickers: full provider-qualified IDs, responsive multi-line layouts, physical scrolling, logical selection, search highlighting, compact ordinary commands.
+2. Remembered local model selection: [behavior contract](https://github.com/Trochez/forge/blob/4f1273cac423d8c2e64a2c57eb966d1db68ed3b3/docs/features/remembered-model.md). Fresh sessions use the remembered choice; resumed sessions retain historical pins; explicit CLI overrides do not update preference; Mesh is a choice; remote and child switches do not overwrite local preference. Additive SQLite state and transactional writes.
+3. Platform compatibility and test isolation: file identity, page cache, Unix-only helpers and path handling. Five test failures were resolved with bounded readiness checks and a foreground LSP fixture that preserves stdin/stdout; no runtime implementation altered by the last four commits.
 
-1. **Adaptive terminal pickers** — `forge-tui/src/app/render/list_view/adaptive.rs`, list_view, popups, picker and commands/palette. Inspect physical-line viewport, logical selection, Unicode/control escaping, and unchanged one-line ordinary commands.
-2. **Remembered local model selection** — store/user_model_preference, schema, core/hooks_model, session_controls, session_history, CLI run/session, print_run and one_shot. Read [behavior contract](https://github.com/Trochez/forge/blob/1cfcee0f1d0ef51842c9c94cbda99bf14da1890c/docs/features/remembered-model.md). Review fresh vs resumed vs explicit CLI override, Mesh, rejected hooks, child and remote isolation, and additive database behavior. This is a separate behavioral concern; the maintainer may prefer a separate PR.
-3. **Compatibility and test isolation** — store file identity/page cache, provider Unix-only helpers, config test-directory overrides, TUI home-path handling and regression fixtures. No blanket lint allowance. The unchanged upstream baseline fails Windows Clippy (run 49849447261).
+## Exact HEAD acceptance
 
-## Verified independent evidence (exact candidate)
+- [Run 49950060227](https://github.com/Trochez/forge/actions/runs/49950060227): SUCCESS, both jobs; 9,220 passed, 0 failed, 48 ignored across 79 test results. Rustfmt and strict Clippy on CLI, LSP, tools passed. 140 repeated fixture tests on the candidate and 10 on corrected upstream passed. No exclusions introduced.
+- [Run 49942760386](https://github.com/Trochez/forge/actions/runs/49942760386): all four earlier failures reproduced on original upstream and passed after test-only fixes. The fifth shell race was observed in an unchanged upstream fixture and the final fix passed ten repetitions on each branch.
+- Prior production-identical ancestor 1cfcee0: [Linux/Windows](https://github.com/Trochez/forge/actions/runs/49901912817), [macOS Intel](https://github.com/Trochez/forge/actions/runs/49911012757), [full workspace/vendor Clippy and vendor tests](https://github.com/Trochez/forge/actions/runs/49916807795), [portable Linux release](https://github.com/Trochez/forge/actions/runs/49921256971), GLIBC 2.30 and GLIBCXX 3.4.22. Ancestor runs are not claimed as exact-head platform checks; the four subsequent commits change test code only.
 
-- [Linux and Windows qualification plus Windows release acceptance](https://github.com/Trochez/forge/actions/runs/49901912817): three jobs passed; macOS ARM job cancelled before steps; overall run is red, not a code failure observed on macOS.
-- [Native macOS 15.8.3 Intel qualification](https://github.com/Trochez/forge/actions/runs/49911012757): passed; TUI unit tests 1518 passed, 0 failed, 2 ignored, plus one integration test passed. Strict TUI Clippy passed.
-- Full workspace, Linux release and native Apple Silicon qualification are pending until CI reports results. Official upstream CI/security/mobile checks require maintainer authorization; independent evidence is not a substitute.
-
-## Reproduce locally (disposable environment; no real store)
+## Reproduce
+Use an isolated database and do not set global FORGE_TEST_CONFIG_DIR/FORGE_TEST_DATA_DIR for the full workspace suite, because upstream fixtures manage their own XDG directories.
 
 ```bash
-git checkout 1cfcee0f1d0ef51842c9c94cbda99bf14da1890c
+git checkout 4f1273cac423d8c2e64a2c57eb966d1db68ed3b3
 export FORGE_DB="$(mktemp -d)/forge.db"
 cargo fmt --all -- --check
-python scripts/ci/architecture_size.py
-cargo test --locked -p forge-agent-tui
-cargo clippy --locked -p forge-agent-tui --all-targets -- -D warnings
-cargo test --locked -p forge-agent-store model_preference
-cargo test --locked -p forge-agent-store --lib page_cache::
-cargo test --locked -p forge-agent --bin forge model_preference_fresh_assigned_resume_override_and_mesh
-cargo test --locked -p forge-agent-core --lib model_preference_
 bash scripts/ci/rust-checks.sh
-cargo test --locked --all --all-features
+cargo test --locked --all --all-features --no-fail-fast
+bash scripts/ci/build-portable-linux.sh x86_64-unknown-linux-gnu
+scripts/check-linux-runtime-deps.sh target/x86_64-unknown-linux-gnu/release/forge
 ```
 
-## Visual and performance acceptance (not yet measured)
+## Remaining review items
 
-Use a disposable configuration/database and synthetic model IDs, not a production account. Compare the base and candidate at 24, 40, 80 and 120 columns; capture long ID wrapping, search highlighting, physical scrolling, selected item, skill names, and ordinary commands. Include a real terminal recording or actual buffer dumps, not mockups. Record p50/p95 for filtering and navigation using the same 5,000 model fixture and machine/toolchain. Existing functional test `large_catalog_filters_full_ids_and_keeps_the_selected_model` does not by itself establish latency. Existing `skill_render_in_terminal_buffer_preserves_long_name` verifies rendered content at 24 and 80 columns.
-
-## Surface scope
-
-The adaptive layout is terminal-specific. Desktop/web/mobile do not consume the Ratatui renderer. The remembered model preference changes shared storage and CLI startup behavior, and requires explicit review of remote and other surfaces; no live verification of those surfaces is claimed here. See upstream AGENTS.md on cross-surface behavior. Do not declare complete merge readiness until these concerns and official checks are resolved.
-
-## Remaining maintainer action
-
-Authorize official workflows for the fork PR. The old PR description is stale; use the suggested replacement in this guide's companion PR message. Do not merge until branch protection is satisfied.
-
-## Qualification correction — 2026-12-16
-
-Run [49916807795](https://github.com/Trochez/forge/actions/runs/49916807795) passed workspace/vendor formatting, strict workspace/vendor Clippy, vendor tests and native Linux release build. The CLI test binary reported 2291 passed, 16 failed, 2 ignored. The global FORGE_TEST_CONFIG_DIR and FORGE_TEST_DATA_DIR overrides take precedence over XDG directories used by account-sync and outage fixtures, so the full suite must run without them (still with an isolated FORGE_DB). A process-detection test also failed; attribution remains pending. The native Ubuntu release uses glibc 2.39 and is not a portable artifact; use the repository's pinned Bullseye build script and unchanged runtime-dependency check. Apple Silicon run [49916804986](https://github.com/Trochez/forge/actions/runs/49916804986) was cancelled with no steps/logs. Do not infer a code failure or an ARM64 pass. Keep previously passing checks as evidence for this unchanged candidate. The corrected workflow reruns only full tests and portable Linux release. No candidate code changed.
-
-## Fixture qualification update
-
-[Run 49942760386](https://github.com/Trochez/forge/actions/runs/49942760386) reproduced all four original failures on upstream (process detection and three LSP tests), passed corrected baseline, five stability cycles (130 tests), formatting and strict affected-crate Clippy, and passed all four original failing tests in the experimental full workspace. Full workspace: 9219 passed, 1 failed, 48 ignored. Remaining failure is the unmodified upstream shell fixture output_survives_a_detached_process_holding_the_pipe: group cleanup can win the race with setsid. Local isolated Linux pipe/group experiment verified the readiness handshake. Test-only patches are in 5f3ebb3d511392464311cdeb5ccf3af4a1637d97 (upstream) and 4f1273cac423d8c2e64a2c57eb966d1db68ed3b3 (experimental candidate); not part of PR #1929 yet. New gate checks the detached fixture ten times on both variants before the candidate full suite; no assertion removed and no production changes. Do not equate experimental results with original PR HEAD.
+- Official CI, security and mobile checks require maintainer authorization; do not merge before branch protection passes.
+- Native Apple Silicon has repeatedly been cancelled before job steps; no ARM64 certification claimed.
+- Actual before/after terminal buffer captures and 5,000-model timing instrumentation dispatched separately: base 8c40e0906fff30ae317b0a1f73d1ed62b9a5ca44, candidate 695aefbd22f18fd85bebb65a35c9e919f8d3e748. These measurement commits are not the PR HEAD and add only test instrumentation. No performance result claimed before run completion.
+- Adaptive layout is TUI-specific; shared persistence behavior requires review of remote/desktop/web/mobile semantics and live verification where relevant.
+- The PR title/body require updating by an authorized author; previous API attempts returned 403. See PR-BODY-1929.md.
