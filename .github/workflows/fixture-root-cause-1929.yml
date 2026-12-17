@@ -41,20 +41,22 @@ jobs:
       - name: Record original upstream test outcomes (diagnostic only)
         shell: bash
         run: |
+          set +e
           set -uo pipefail
           cargo test --locked --all-features -p forge-agent --bin forge cli::commands::switch::tests::an_unlinked_transcript_is_open_when_a_claude_runs_in_the_directory_it_records -- --exact --nocapture 2>&1 | tee evidence/base-process.log
           p=${PIPESTATUS[0]}
           cargo test --locked --all-features -p forge-agent-lsp --lib server::tests:: -- --nocapture 2>&1 | tee evidence/base-lsp.log
           l=${PIPESTATUS[0]}
           printf 'original_process_exit=%s\noriginal_lsp_exit=%s\n' "$p" "$l" | tee evidence/base-exit-codes.txt
+          set -e
           # Record both outcomes; original tests are diagnostic, not the corrected gate.
           grep -q 'test result:' evidence/base-process.log && grep -q 'test result:' evidence/base-lsp.log
       - name: Checkout isolated fixture fix
         shell: bash
         run: |
           git fetch --no-tags origin refs/heads/fix/upstream-test-fixtures-1929
-          git checkout --detach 7842d2b7f5fa76a16917a2479691fa8e4199b035
-          test "$(git rev-parse HEAD)" = "7842d2b7f5fa76a16917a2479691fa8e4199b035"
+          git checkout --detach 655429720b2ac1a3888002c846f76f9c7701d74f
+          test "$(git rev-parse HEAD)" = "655429720b2ac1a3888002c846f76f9c7701d74f"
       - name: Verify corrected upstream fixtures
         shell: bash
         run: |
@@ -75,12 +77,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 042bed1f20a00c5c28025edc0b1f42f3077c054b
+          ref: ece4fa5c7ce8d86c9d77376ca8e0fb1f1e9c1eda
           persist-credentials: false
       - name: Verify exact experimental candidate and isolate state
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "042bed1f20a00c5c28025edc0b1f42f3077c054b"
+          test "$(git rev-parse HEAD)" = "ece4fa5c7ce8d86c9d77376ca8e0fb1f1e9c1eda"
           d="$(mktemp -d)"
           printf 'FORGE_DB=%s/forge.db\n' "$d" >> "$GITHUB_ENV"
           mkdir -p evidence
@@ -92,8 +94,17 @@ jobs:
           set -euo pipefail
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -p forge-agent -p forge-agent-lsp -- -D warnings 2>&1 | tee evidence/clippy.log
+      - name: Targeted stability gate before full workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset FORGE_TEST_CONFIG_DIR FORGE_TEST_DATA_DIR
+          for iteration in $(seq 1 5); do
+            echo "Fixture stability iteration $iteration"
+            cargo test --locked --all-features -p forge-agent --bin forge cli::commands::switch::tests::an_unlinked_transcript_is_open_when_a_claude_runs_in_the_directory_it_records -- --exact --nocapture
+            cargo test --locked --all-features -p forge-agent-lsp --lib server::tests:: -- --nocapture
+          done 2>&1 | tee evidence/fixture-stability.log
       - name: Full workspace without exclusions
-        if: success() || failure()
         shell: bash
         run: |
           set -euo pipefail
