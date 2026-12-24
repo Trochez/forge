@@ -259,6 +259,52 @@ pub async fn run_subagent(
     .await
 }
 
+/// Preserve a child's explicit model selection on the child SESSION, never on the parent or
+/// the global user preference. This is a durable pin, not a model-inferred claim.
+fn persist_child_model_pin(
+    store: &Store,
+    child_id: &str,
+    agent: &ResolvedAgent,
+) -> Result<(), CoreError> {
+    if let Some(model) = agent.pinned_model.as_deref() {
+        store.set_session_pinned_model(child_id, Some(model))?;
+    }
+    Ok(())
+}
+
+/// Restore an explicit child pin on follow-up, even if the caller rebuilt the agent from
+/// its type or the parent changed /model since the initial spawn. Preserve mesh behavior for
+/// children that never had a pin.
+fn restore_child_model_decision(
+    store: &Store,
+    child_id: &str,
+    mut decision: RoutingDecision,
+) -> Result<RoutingDecision, CoreError> {
+    if let Some(model) = store.session_pinned_model(child_id)? {
+        decision.model = model;
+        decision.pinned = true;
+        decision.fallbacks.clear();
+        decision.rationale = "persisted explicit subagent model pin".to_string();
+    }
+    Ok(decision)
+}
+
+/// The blocking spawn tool response includes a stable persisted child id and the exact model
+/// Forge routed to; it deliberately does NOT claim to know the downstream gateway's model.
+fn blocking_agent_header(
+    index: usize,
+    agent: &str,
+    child_id: &str,
+    routed_model: Option<&str>,
+) -> String {
+    match routed_model.filter(|_| !child_id.is_empty()) {
+        Some(model) => format!(
+            "[agent {index}: {agent} | session_id={child_id} | routed_model={model}]\\n"
+        ),
+        None => format!("[agent {index}: {agent}]\\n"),
+    }
+}
+
 /// Continue a previously-run child agent with a follow-up message (persistent subagents,
 /// gap-analysis #12): the child's transcript is rebuilt from its persisted session — nothing
 /// was retained in memory, so this works across parent turns AND across a resumed parent
@@ -274,6 +320,7 @@ pub async fn resume_subagent(
     budget: BudgetState,
     on_delta: &mut (dyn FnMut(StreamEvent) + Send),
 ) -> Result<SubagentOutcome, CoreError> {
+    let decision = restore_child_model_decision(&ctx.store, child_id, decision)?;
     resume_repair::close_dangling_tool_calls(&ctx.store, child_id)?;
     let stored = ctx.store.load_messages(child_id)?;
     let mut transcript = Vec::with_capacity(stored.len() + 2);
@@ -760,6 +807,7 @@ pub async fn orchestrate(
     // Indexed by request position (not push order) so a mid-batch skip below can't desync `ids`
     // from the `index` values already-spawned children send back over `tx`.
     let mut ids: Vec<String> = vec![String::new(); n];
+    let mut routed_models: Vec<Option<String>> = vec![None; n];
     let mut all_ok = true;
 
     // Tokio does NOT cascade-cancel tasks spawned inside an aborted task. Without this guard, a
@@ -836,10 +884,16 @@ pub async fn orchestrate(
         // Name the child session after its resolved agent — the address `send_to_agent` resolves
         // for follow-ups. Best-effort: an unnamed child is still reachable by id prefix.
         let _ = ctx.store.set_session_title(&child_id, &resolved.name);
+        if let Err(e) = persist_child_model_pin(&ctx.store, &child_id, &resolved) {
+            tracing::warn!("persist child model pin failed for {child_id}: {e}");
+            all_ok = false;
+            continue;
+        }
         // Route up front (deterministic, no API call) so the panel shows the model immediately AND
         // the child runs against the SAME model its provider permit is acquired for (routed once).
         let decision = route_child(ctx, &resolved, budget).await;
         let child_model = decision.model.clone();
+        routed_models[i] = Some(child_model.clone());
         on_event(Lifecycle::Start {
             id: &child_id,
             agent: &resolved.name,
@@ -1079,7 +1133,14 @@ pub async fn orchestrate(
                 )
             }
         };
-        combined.push_str(&format!("[agent {}: {}]\n{}\n\n", i + 1, agent, text));
+        combined.push_str(&blocking_agent_header(
+            i + 1,
+            &agent,
+            &ids[i],
+            routed_models[i].as_deref(),
+        ));
+        combined.push_str(&text);
+        combined.push_str("\n\n");
         rows.push(structured::row_for(i + 1, agent, &text, result));
     }
     if wants.iter().any(|w| *w) {
@@ -1216,6 +1277,70 @@ mod tests {
             ctx.effective_pin.as_deref(),
             Some(&["parent::model".to_string()][..])
         );
+    }
+
+    #[test]
+    fn blocking_response_identifies_persisted_child_and_routed_model_without_provider_claims() {
+        let header = blocking_agent_header(
+            1,
+            "general-purpose",
+            "child-123",
+            Some("omniroute::martllm/openai/gpt-oss-120b"),
+        );
+        assert!(header.contains("session_id=child-123"));
+        assert!(header.contains("routed_model=omniroute::martllm/openai/gpt-oss-120b"));
+        assert!(!header.contains("actual_model="));
+        assert_eq!(blocking_agent_header(2, "failed", "", None), "[agent 2: failed]\\n");
+    }
+
+    #[test]
+    fn explicitly_pinned_children_persist_independently_of_parent_and_restore_strictly() {
+        let store = Store::open_in_memory().unwrap();
+        let parent = store.create_session("/test", "default").unwrap();
+        store
+            .set_session_pinned_model(&parent, Some("parent::model"))
+            .unwrap();
+        let a = store.create_child_session("/test", "default", &parent).unwrap();
+        let b = store.create_child_session("/test", "default", &parent).unwrap();
+        let unpinned = store.create_child_session("/test", "default", &parent).unwrap();
+        let agent_a = ResolvedAgent {
+            pinned_model: Some("omniroute::martllm/openai/gpt-oss-120b".into()),
+            ..Default::default()
+        };
+        let agent_b = ResolvedAgent {
+            pinned_model: Some("omniroute::martllm/qwen/qwen-3-8-27b".into()),
+            ..Default::default()
+        };
+        persist_child_model_pin(&store, &a, &agent_a).unwrap();
+        persist_child_model_pin(&store, &b, &agent_b).unwrap();
+        persist_child_model_pin(&store, &unpinned, &ResolvedAgent::default()).unwrap();
+        assert_eq!(
+            store.session_pinned_model(&parent).unwrap().as_deref(),
+            Some("parent::model")
+        );
+        assert_eq!(store.session_pinned_model(&unpinned).unwrap(), None);
+
+        let decision = RoutingDecision {
+            effort: None,
+            tier: TaskTier::Standard,
+            model: "changed-parent::model".into(),
+            rationale: "parent pin".into(),
+            fallbacks: vec!["unwanted::fallback".into()],
+            pinned: false,
+            unroutable: false,
+        };
+        for (child, expected) in [
+            (&a, "omniroute::martllm/openai/gpt-oss-120b"),
+            (&b, "omniroute::martllm/qwen/qwen-3-8-27b"),
+        ] {
+            let restored = restore_child_model_decision(&store, child, decision.clone()).unwrap();
+            assert_eq!(restored.model, expected);
+            assert!(restored.pinned);
+            assert!(restored.fallbacks.is_empty());
+        }
+        let normal = restore_child_model_decision(&store, &unpinned, decision.clone()).unwrap();
+        assert_eq!(normal.model, decision.model);
+        assert_eq!(normal.fallbacks, decision.fallbacks);
     }
 
     #[test]

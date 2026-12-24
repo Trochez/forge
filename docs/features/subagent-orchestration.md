@@ -512,3 +512,26 @@ The identifier is validated for **shape**, not provider availability. A correctl
 formatted but unavailable model may still fail at inference time; validate the
 configured provider and model separately. This feature does not introduce
 per-role defaults, a new configuration key, or an automatic credential setup.
+
+
+## Explicit model routing: durable pins and blocking audit trail (December 2026)
+
+For `spawn_agents`, each child may specify a provider-qualified `model`. Forge routes
+that child to the selected id without a cross-model fallback, independently of the parent.
+A child explicitly pinned in this way now stores its selection in its **own child session**
+(`session.pinned_model`); the parent's session pin and global remembered selection are
+unchanged. A later `send_to_agent` continuation restores that pin from the persisted
+child session, even if the parent's active model has since changed. Children with no explicit
+model continue through the previous Mesh route/failover policy.
+
+The **blocking** `spawn_agents` text response exposes a stable `session_id` and
+`routed_model` for each admitted child, so a director can correlate an execution and
+follow up with the child by its id prefix. This identifies **Forge's routing choice**,
+not the downstream gateway/provider's independently verified executing model. For true
+provider-model attestation, use external gateway logs; do not infer it from an LLM
+self-report. A failed admission does not fabricate an id or route. The structured-output
+envelope remains unchanged for backward compatibility.
+
+`list_subagents` lists detached children only. Blocking children have their stable
+ids in the blocking tool result, but are not listed by that tool. The existing per-step
+message/usage model fields and routing records remain available in the Store.
