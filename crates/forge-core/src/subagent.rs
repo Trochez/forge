@@ -296,11 +296,21 @@ fn blocking_agent_header(
     agent: &str,
     child_id: &str,
     routed_model: Option<&str>,
+    provider_request_model: Option<&str>,
+    execution_window: Option<(u128, u128)>,
 ) -> String {
     match routed_model.filter(|_| !child_id.is_empty()) {
-        Some(model) => format!(
-            "[agent {index}: {agent} | session_id={child_id} | routed_model={model}]\n"
-        ),
+        Some(model) => {
+            let observed = provider_request_model.unwrap_or("NOT_OBSERVED");
+            let window = execution_window
+                .map(|(start, end)| format!(
+                    " | started_at_unix_ms={start} | finished_at_unix_ms={end}"
+                ))
+                .unwrap_or_default();
+            format!(
+                "[agent {index}: {agent} | session_id={child_id} | routed_model={model} | provider_request_model={observed}{window}]\n"
+            )
+        }
         None => format!("[agent {index}: {agent}]\n"),
     }
 }
@@ -758,6 +768,12 @@ struct ChildDone {
     ok: bool,
     cost: f64,
     structured: Option<structured::StructuredResult>,
+    /// Model argument of the last completed Provider call, derived from persisted message data.
+    /// This does NOT attest the model resolved by an upstream proxy.
+    provider_request_model: Option<String>,
+    /// Wall-clock timestamps recorded around the child's actual execution after permits.
+    started_at_unix_ms: u128,
+    finished_at_unix_ms: u128,
 }
 
 /// A subagent lifecycle event, surfaced to whatever is driving the orchestration (the TUI
@@ -982,6 +998,10 @@ pub async fn orchestrate(
                 };
                 let _ = tx.send(ChildMsg::Progress { index: i, snippet });
             };
+            let started_at_unix_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
             let outcome = run_subagent(
                 &child_ctx,
                 &child_id,
@@ -991,6 +1011,14 @@ pub async fn orchestrate(
                 &mut on_delta,
             )
             .await;
+            let finished_at_unix_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            let provider_request_model = child_ctx
+                .store
+                .session_last_provider_request_model(&child_id)
+                .unwrap_or(None);
             let (mut text, mut ok, mut structured) = match outcome {
                 Ok(out) => (out.final_text, out.ok, out.structured),
                 Err(e) => (format!("error: subagent failed: {e}"), false, None),
@@ -1083,6 +1111,9 @@ pub async fn orchestrate(
                 ok,
                 cost,
                 structured,
+                provider_request_model,
+                started_at_unix_ms,
+                finished_at_unix_ms,
             }));
         }));
     }
@@ -1090,6 +1121,8 @@ pub async fn orchestrate(
 
     let mut slots: Vec<Option<(String, String, Option<structured::StructuredResult>)>> =
         vec![None; n];
+    let mut provider_request_models: Vec<Option<String>> = vec![None; n];
+    let mut execution_windows: Vec<Option<(u128, u128)>> = vec![None; n];
     while let Some(msg) = rx.recv().await {
         match msg {
             ChildMsg::Progress { index, snippet } => {
@@ -1111,6 +1144,9 @@ pub async fn orchestrate(
                     summary: &one_line,
                     cost_usd: done.cost,
                 });
+                provider_request_models[done.index] = done.provider_request_model;
+                execution_windows[done.index] =
+                    Some((done.started_at_unix_ms, done.finished_at_unix_ms));
                 slots[done.index] = Some((done.agent, done.text, done.structured));
             }
         }
@@ -1138,6 +1174,8 @@ pub async fn orchestrate(
             &agent,
             &ids[i],
             routed_models[i].as_deref(),
+            provider_request_models[i].as_deref(),
+            execution_windows[i],
         ));
         combined.push_str(&text);
         combined.push_str("\n\n");
@@ -1286,11 +1324,19 @@ mod tests {
             "general-purpose",
             "child-123",
             Some("omniroute::martllm/openai/gpt-oss-120b"),
+            Some("omniroute::martllm/openai/gpt-oss-120b"),
+            Some((1000, 2000)),
         );
         assert!(header.contains("session_id=child-123"));
         assert!(header.contains("routed_model=omniroute::martllm/openai/gpt-oss-120b"));
+        assert!(header.contains("provider_request_model=omniroute::martllm/openai/gpt-oss-120b"));
+        assert!(header.contains("started_at_unix_ms=1000"));
+        assert!(header.contains("finished_at_unix_ms=2000"));
         assert!(!header.contains("actual_model="));
-        assert_eq!(blocking_agent_header(2, "failed", "", None), "[agent 2: failed]\n");
+        assert_eq!(
+            blocking_agent_header(2, "failed", "", None, None, None),
+            "[agent 2: failed]\n"
+        );
     }
 
     #[test]
