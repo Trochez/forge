@@ -119,10 +119,10 @@ pub const LIST_SUBAGENTS_TOOL: &str = "list_subagents";
 pub fn list_subagents_spec() -> ToolSpec {
     ToolSpec {
         name: LIST_SUBAGENTS_TOOL.to_string(),
-        description: "List the agents spawned this session via spawn_agents, including detached \
-             children still running in the background. Shows each child's id, name, model, and \
-             status (running/done/failed/cancelled) — use this to check on detached work before \
-             deciding whether to wait, follow up, or cancel it."
+        description: "List DETACHED agents spawned this session via spawn_agents(detached: true). \
+             Blocking spawn results already include their persisted session id and routed model; \
+             blocking agents are not listed here. For detached children, shows id, name, model, \
+             and status (running/done/failed/cancelled)."
             .to_string(),
         schema: serde_json::json!({ "type": "object", "properties": {} }),
     }
