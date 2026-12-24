@@ -299,9 +299,9 @@ fn blocking_agent_header(
 ) -> String {
     match routed_model.filter(|_| !child_id.is_empty()) {
         Some(model) => format!(
-            "[agent {index}: {agent} | session_id={child_id} | routed_model={model}]\\n"
+            "[agent {index}: {agent} | session_id={child_id} | routed_model={model}]\n"
         ),
-        None => format!("[agent {index}: {agent}]\\n"),
+        None => format!("[agent {index}: {agent}]\n"),
     }
 }
 
@@ -1290,7 +1290,7 @@ mod tests {
         assert!(header.contains("session_id=child-123"));
         assert!(header.contains("routed_model=omniroute::martllm/openai/gpt-oss-120b"));
         assert!(!header.contains("actual_model="));
-        assert_eq!(blocking_agent_header(2, "failed", "", None), "[agent 2: failed]\\n");
+        assert_eq!(blocking_agent_header(2, "failed", "", None), "[agent 2: failed]\n");
     }
 
     #[test]
