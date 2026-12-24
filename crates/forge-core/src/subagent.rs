@@ -1344,7 +1344,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let parent = store.create_session("/test", "default").unwrap();
         store
-            .set_session_pinned_model(&parent, Some("parent::model"))
+            .remember_user_model(&parent, Some("parent::model"))
             .unwrap();
         let a = store.create_child_session("/test", "default", &parent).unwrap();
         let b = store.create_child_session("/test", "default", &parent).unwrap();
@@ -1365,6 +1365,11 @@ mod tests {
             Some("parent::model")
         );
         assert_eq!(store.session_pinned_model(&unpinned).unwrap(), None);
+        assert_eq!(
+            store.user_model_preference().unwrap().pin().as_deref(),
+            Some("parent::model"),
+            "child pin writes must not overwrite the last accepted root preference"
+        );
 
         let decision = RoutingDecision {
             effort: None,

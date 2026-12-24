@@ -524,10 +524,17 @@ unchanged. A later `send_to_agent` continuation restores that pin from the persi
 child session, even if the parent's active model has since changed. Children with no explicit
 model continue through the previous Mesh route/failover policy.
 
-The **blocking** `spawn_agents` text response exposes a stable `session_id` and
-`routed_model` for each admitted child, so a director can correlate an execution and
-follow up with the child by its id prefix. This identifies **Forge's routing choice**,
-not the downstream gateway/provider's independently verified executing model. For true
+The **blocking** `spawn_agents` text response exposes a stable `session_id`,
+`routed_model`, `provider_request_model`, and individual
+`started_at_unix_ms` / `finished_at_unix_ms` values for each completed child.
+These timestamps bracket the child's execution after its concurrency permits are
+acquired; overlapping intervals can be used to verify concurrent execution.
+`routed_model` is Forge's initial routing decision, while
+`provider_request_model` is the last model ID passed to Forge's Provider API
+and persisted with the child assistant message (or `NOT_OBSERVED` if none
+completed). Neither field independently attests which model an upstream
+gateway ultimately served. The director can correlate executions and
+follow up with a child by its stable ID prefix. For true
 provider-model attestation, use external gateway logs; do not infer it from an LLM
 self-report. A failed admission does not fabricate an id or route. The structured-output
 envelope remains unchanged for backward compatibility.
